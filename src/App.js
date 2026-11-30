@@ -71,6 +71,7 @@ const VendorImagesGeneration = lazy(() => import("./common/imagegeneration"));
 const ComingSoonFinance = () => (
   <UnavailableFeature
     title="Finance"
+    
     description="Earnings, settlements, and payouts will be available here."
     backendNote="Finance is coming soon. We'll enable this section once payout APIs are ready."
   />

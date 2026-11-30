@@ -4,7 +4,7 @@ import {
     User, Mail, Phone, MapPin, Calendar, FileText, Upload, CheckCircle,
     AlertCircle, ChevronRight, ChevronLeft, Trash2, Eye, FileCheck,
     Stethoscope, Award, X, RefreshCw, Check, Clock, Users, Banknote,
-    Linkedin, Twitter, Facebook, Instagram, Globe, Building, Home,
+    Globe, Building, Home,
     Shield, Info, ArrowLeft, Sparkles,
     LogOut
 } from 'lucide-react';

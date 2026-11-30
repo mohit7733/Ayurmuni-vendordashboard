@@ -5,7 +5,7 @@ import {
     ChevronRight, Trash2, Eye, Award, Shield, Sparkles, Gift, RefreshCw, X,
     Banknote, FileCheck, Calendar, Edit, Save, Plus, User, Phone, Mail,
     Globe, CreditCard, Home, Briefcase, Star, Clock, Truck, ShieldCheck,
-    TrendingUp, Users, Info, Camera, Linkedin, Twitter, Facebook, Instagram,
+    TrendingUp, Users, Info, Camera,
     Settings, Bell, Lock, AlertTriangle, DollarSign, Percent
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
