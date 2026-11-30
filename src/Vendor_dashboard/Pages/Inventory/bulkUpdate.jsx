@@ -40,7 +40,7 @@ const ACCEPTED_TYPES = [
 const ACCEPTED_EXTENSIONS = [".xlsx", ".xls"];
 const MAX_FILE_SIZE_MB = 15;
 
-const SHEET_GUIDE = [
+const UPLOAD_SHEET_GUIDE = [
     {
         name: "Products",
         columns:
@@ -51,7 +51,7 @@ const SHEET_GUIDE = [
         name: "Variants",
         columns:
             "product_key, vendor_sku_code, title, is_default, physical_state, calculation_mode, cost_per_item, size, weightage, selling_price, mrp, discount, is_free_shipping, shipping_amount, is_returnable, returnable_days, pay_on_delivery, prescription_required, expire_at, tax_name, tax_rate",
-        tip: "One row per SKU/size. Match product_key to Products. Set is_default=True for the main variant. expire_at is optional (YYYY-MM-DD). For updates, keep existing vendor_sku_code values so rows match current variants.",
+        tip: "One row per SKU/size. Match product_key to Products. Set is_default=True for the main variant. expire_at is optional (YYYY-MM-DD).",
     },
     {
         name: "Gallery",
@@ -63,6 +63,32 @@ const SHEET_GUIDE = [
         columns:
             "product_subcategory_id / name, brand_name_id / name, health_disease_id / name, physical_state",
         tip: "Lookup sheet only — do not invent IDs. Copy exact UUIDs into Products and Variants. Sample product rows in other sheets can be deleted before upload.",
+    },
+];
+
+const UPDATE_SHEET_GUIDE = [
+    {
+        name: "Products",
+        columns:
+            "product_id, name, product_subcategory_id, brand_name_id, manufacturer, origin, short_description, full_description, how_to_use, health_disease_ids, benifits, treatment_type, compositions, side_effects, dosages, safety_information, model_number, is_nutrition, is_featured, is_active",
+        tip: "One row per existing product. Keep product_id as the real product UUID from Download Product Excel. Do not replace it with temporary keys.",
+    },
+    {
+        name: "Variants",
+        columns:
+            "product_id, variant_id, vendor_sku_code, title, is_default, physical_state, calculation_mode, cost_per_item, size, weightage, selling_price, mrp, discount, is_free_shipping, shipping_amount, is_returnable, returnable_days, pay_on_delivery, prescription_required, expire_at, tax_name, tax_rate",
+        tip: "One row per SKU/size. Keep product_id + variant_id as real UUIDs from Download Product Excel. Keep vendor_sku_code unchanged so existing variants update correctly.",
+    },
+    {
+        name: "Gallery",
+        columns: "product_id, variant_id, media_url, media_type, is_cover",
+        tip: "One row per image/video. Link with product_id + variant_id. Only one is_cover=True per variant.",
+    },
+    {
+        name: "References",
+        columns:
+            "product_subcategory_id / name, brand_name_id / name, health_disease_id / name, physical_state",
+        tip: "Lookup sheet only — do not invent IDs. Copy exact UUIDs into Products and Variants when needed.",
     },
 ];
 
@@ -90,6 +116,7 @@ const MODE_CONFIG = {
         successEmpty: "Your products are ready to review in the catalog.",
         successList: "These products were uploaded successfully.",
         resultNoun: "Upload",
+        sheetGuide: UPLOAD_SHEET_GUIDE,
         api: (file) => vendorService.bulkUploadProducts(file),
         steps: [
             <>
@@ -152,8 +179,8 @@ const MODE_CONFIG = {
             </>,
             <>
                 Edit fields you want to change (e.g. <strong>mrp</strong>, <strong>selling_price</strong>,{" "}
-                <strong>expire_at</strong>, descriptions). Keep <strong>vendor_sku_code</strong> and
-                headers unchanged.
+                <strong>expire_at</strong>, descriptions). Keep <strong>product_id</strong>,{" "}
+                <strong>variant_id</strong>, <strong>vendor_sku_code</strong>, and headers unchanged.
             </>,
             <>
                 Save the same .xlsx file and upload it here — products will update via bulk-update.
@@ -162,7 +189,11 @@ const MODE_CONFIG = {
         ],
         tips: [
             "Download Product Excel and re-upload that same file after edits.",
-            "Match existing variants by vendor_sku_code — do not invent new SKUs for updates.",
+            <>
+                Keep real <strong>product_id</strong> and <strong>variant_id</strong> values — do not
+                use temporary product_key values.
+            </>,
+            "Match existing variants by variant_id / vendor_sku_code — do not invent new IDs or SKUs.",
             "expire_at accepts YYYY-MM-DD or ISO datetime; leave blank if unchanged/none.",
             <>
                 Boolean fields use <code className="text-xs bg-gray-100 px-1 rounded">True</code> /{" "}
@@ -171,6 +202,7 @@ const MODE_CONFIG = {
             "Do not rename sheet names or header columns.",
             "Stock quantity is still managed separately in Stock Management.",
         ],
+        sheetGuide: UPDATE_SHEET_GUIDE,
     },
 };
 
@@ -234,7 +266,12 @@ const pushErrorItem = (collected, item, fallbackIndex) => {
             row: item.row ?? item.row_number ?? item.line ?? fallbackIndex ?? null,
             sheet: item.sheet ?? item.sheet_name ?? item.tab ?? null,
             field: item.field ?? item.column ?? item.key ?? null,
-            product_key: item.product_key ?? item.productKey ?? null,
+            product_key:
+                item.product_id ??
+                item.productId ??
+                item.product_key ??
+                item.productKey ??
+                null,
             vendor_sku_code: item.vendor_sku_code ?? item.sku ?? item.vendor_sku ?? null,
             message:
                 item.message ||
@@ -319,8 +356,15 @@ const normalizeUploadedProducts = (data) => {
 
             const variants = product.variants || item.variants || [];
             return {
-                excel_product_key: item.product_key || product.product_key || null,
-                id: product.id || item.id || null,
+                excel_product_key:
+                    item.product_id ||
+                    product.product_id ||
+                    item.product_key ||
+                    product.product_key ||
+                    product.id ||
+                    item.id ||
+                    null,
+                id: product.id || item.id || item.product_id || null,
                 name: product.name || item.name || "Untitled product",
                 brand_name: product.brand_name || item.brand_name || "—",
                 subcategory:
@@ -1076,7 +1120,9 @@ export default function BulkUploadProducts() {
                                                 <thead>
                                                     <tr className="border-b border-gray-100 text-left text-xs font-semibold uppercase tracking-wide text-gray-400 bg-gray-50">
                                                         <th className="px-3 py-2.5">Product</th>
-                                                        <th className="px-3 py-2.5">Excel Key</th>
+                                                        <th className="px-3 py-2.5">
+                                                            {mode === "update" ? "Product ID" : "Excel Key"}
+                                                        </th>
                                                         <th className="px-3 py-2.5">Brand</th>
                                                         <th className="px-3 py-2.5">Variants</th>
                                                         <th className="px-3 py-2.5">Status</th>
@@ -1310,7 +1356,7 @@ export default function BulkUploadProducts() {
                             </button>
                             {showGuide && (
                                 <div className="px-5 pb-5 space-y-3">
-                                    {SHEET_GUIDE.map((sheet) => (
+                                    {(config.sheetGuide || []).map((sheet) => (
                                         <div
                                             key={sheet.name}
                                             className="rounded-lg border border-gray-100 bg-gray-50/70 p-3.5"

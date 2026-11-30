@@ -140,7 +140,7 @@ export function exportRowsToExcel(filename, rows) {
 }
 
 export const BULK_UPDATE_PRODUCT_HEADERS = [
-  "product_key",
+  "product_id",
   "name",
   "product_subcategory_id",
   "brand_name_id",
@@ -163,7 +163,8 @@ export const BULK_UPDATE_PRODUCT_HEADERS = [
 ];
 
 export const BULK_UPDATE_VARIANT_HEADERS = [
-  "product_key",
+  "product_id",
+  "variant_id",
   "vendor_sku_code",
   "title",
   "is_default",
@@ -187,8 +188,8 @@ export const BULK_UPDATE_VARIANT_HEADERS = [
 ];
 
 export const BULK_UPDATE_GALLERY_HEADERS = [
-  "product_key",
-  "vendor_sku_code",
+  "product_id",
+  "variant_id",
   "media_url",
   "media_type",
   "is_cover",
@@ -218,11 +219,13 @@ const BULK_UPDATE_INSTRUCTIONS = [
   ["1. Download Product Excel fills your current catalog in the update format."],
   ["2. Edit fields you want to change (mrp, selling_price, expire_at, descriptions, etc.)."],
   ["3. Keep sheet names and header columns exactly as they are."],
-  ["4. Keep vendor_sku_code values unchanged so existing variants can be matched."],
-  ["5. product_key links Products, Variants, and Gallery rows — keep it consistent across sheets."],
-  ["6. health_disease_ids can be pipe-separated (id1|id2)."],
-  ["7. expire_at is optional (YYYY-MM-DD or ISO datetime); leave blank if none."],
-  ["8. Save as .xlsx and upload on the Bulk Update tab."],
+  ["4. Keep product_id unchanged — this is the real product UUID used for updates."],
+  ["5. Keep variant_id unchanged — this is the real variant UUID used for updates."],
+  ["6. Keep vendor_sku_code unchanged so existing variants can be matched."],
+  ["7. product_id links Products, Variants, and Gallery rows — keep it consistent across sheets."],
+  ["8. health_disease_ids can be pipe-separated (id1|id2)."],
+  ["9. expire_at is optional (YYYY-MM-DD or ISO datetime); leave blank if none."],
+  ["10. Save as .xlsx and upload on the Bulk Update tab."],
 ];
 
 function boolCell(value, fallback = false) {
@@ -358,9 +361,11 @@ export function mapProductsToBulkUpdateSheets(products = [], references = {}) {
   const variantRows = [];
   const galleryRows = [];
 
-  products.forEach((product, index) => {
+  products.forEach((product) => {
     if (!product || typeof product !== "object") return;
-    const productKey = `P${String(index + 1).padStart(4, "0")}`;
+    const productId = product.id || product.product_id || "";
+    if (!productId) return;
+
     const subcategoryId =
       product.product_subcategory_id ||
       product.product_subcategory?.id ||
@@ -375,7 +380,7 @@ export function mapProductsToBulkUpdateSheets(products = [], references = {}) {
       resolveByName(brands, product.brand_name || product.brand?.name);
 
     productRows.push({
-      product_key: productKey,
+      product_id: productId,
       name: product.name || "",
       product_subcategory_id: subcategoryId || "",
       brand_name_id: brandId || "",
@@ -404,8 +409,12 @@ export function mapProductsToBulkUpdateSheets(products = [], references = {}) {
         variant.vendor_sku_code || variant.sku_code || variant.sku || "";
       const { tax_name, tax_rate } = pickTax(variant.taxes);
 
+      const variantId = variant.id || variant.variant_id || "";
+      if (!variantId) return;
+
       variantRows.push({
-        product_key: productKey,
+        product_id: productId,
+        variant_id: variantId,
         vendor_sku_code: vendorSku,
         title: variant.title || "",
         is_default: boolCell(
@@ -433,8 +442,8 @@ export function mapProductsToBulkUpdateSheets(products = [], references = {}) {
 
       collectVariantMedia(variant).forEach((media) => {
         galleryRows.push({
-          product_key: productKey,
-          vendor_sku_code: vendorSku,
+          product_id: productId,
+          variant_id: variantId,
           media_url: media.media_url,
           media_type: media.media_type,
           is_cover: media.is_cover,
