@@ -12,6 +12,7 @@
     "axios": "^1.16.0",
     "date-fns": "^4.4.0",
     "dayjs": "^1.11.21",
+    "exceljs": "^4.4.0",
     "framer-motion": "^12.38.0",
     "jsbarcode": "^3.12.3",
     "jszip": "^3.10.2",

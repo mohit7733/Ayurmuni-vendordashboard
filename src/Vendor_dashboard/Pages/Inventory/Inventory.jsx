@@ -6,7 +6,6 @@ import { FaEdit, FaEye } from "react-icons/fa";
 import { FiTrash2 } from "react-icons/fi";
 import { Download } from "lucide-react";
 import JsBarcode from "jsbarcode";
-import JSZip from "jszip";
 import toast from "react-hot-toast";
 import { vendorService } from "../../../services/vendorService";
 import UnicommerceNotice from "../../components/shared/UnicommerceNotice";
@@ -28,6 +27,7 @@ import {
 import {
   extractApiErrorMessage,
   exportRowsToExcel,
+  exportSkuBarcodesToExcel,
   mapCatalogueToRows,
 } from "../../utils/exportHelpers";
 import "../../components/shared/vendor-shared.css";
@@ -182,7 +182,7 @@ function sanitizeFilenamePart(value, fallback = "item") {
     .slice(0, 80) || fallback;
 }
 
-function createSkuBarcodeCanvas(sku) {
+function createSkuBarcodeCanvas(sku, options = {}) {
   const value = String(sku || "").trim();
   if (!value) {
     throw new Error("SKU is missing");
@@ -192,35 +192,84 @@ function createSkuBarcodeCanvas(sku) {
   JsBarcode(canvas, value, {
     format: "CODE128",
     displayValue: true,
-    fontSize: 16,
-    height: 80,
-    margin: 16,
+    font: "monospace",
+    fontOptions: "bold",
+    fontSize: options.fontSize ?? 18,
+    textMargin: 6,
+    height: options.height ?? 80,
+    width: options.width ?? 2,
+    margin: options.margin ?? 12,
     background: "#ffffff",
     lineColor: "#000000",
   });
   return canvas;
 }
 
-function canvasToPngBlob(canvas) {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error("Failed to create barcode image"));
-        return;
-      }
-      resolve(blob);
-    }, "image/png");
-  });
+function formatSizeWeightage(size, weightage) {
+  return [size, weightage]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean)
+    .join(" ");
 }
 
-function triggerBlobDownload(blob, filename) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(link.href);
+/** High-res label: name + size/weightage above barcode, SKU under bars. */
+function createPrintBarcodeLabelCanvas(sku, productName = "", size = "", weightage = "") {
+  const barcodeCanvas = createSkuBarcodeCanvas(sku, {
+    width: 3,
+    height: 72,
+    fontSize: 20,
+    margin: 10,
+  });
+
+  const name = String(productName || "").trim();
+  const sizeWeight = formatSizeWeightage(size, weightage);
+  const hasHeader = Boolean(name || sizeWeight);
+  const nameBand = hasHeader ? 36 : 0;
+  const gap = hasHeader ? 4 : 0;
+  const out = document.createElement("canvas");
+  out.width = barcodeCanvas.width;
+  out.height = barcodeCanvas.height + nameBand + gap;
+
+  const ctx = out.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, out.width, out.height);
+
+  if (hasHeader) {
+    ctx.fillStyle = "#111111";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const maxWidth = out.width - 16;
+    const centerX = out.width / 2;
+
+    // Keep size/weightage fully visible; truncate product name if needed.
+    const suffix = sizeWeight ? ` | ${sizeWeight}` : "";
+    ctx.font = "bold 13px Arial";
+    let title = name;
+    let headerText = `${title}${suffix}`;
+    while (title.length > 1 && ctx.measureText(headerText).width > maxWidth) {
+      title = title.slice(0, -1);
+      headerText = `${title}…${suffix}`;
+    }
+    if (!title && sizeWeight) {
+      headerText = sizeWeight;
+    }
+
+    ctx.fillText(headerText, centerX, nameBand / 2);
+  }
+
+  ctx.drawImage(barcodeCanvas, 0, nameBand + gap);
+  return out;
+}
+
+function canvasToPngBase64(canvas) {
+  const dataUrl = canvas.toDataURL("image/png");
+  const marker = "base64,";
+  const index = dataUrl.indexOf(marker);
+  if (index === -1) {
+    throw new Error("Failed to create barcode image");
+  }
+  return dataUrl.slice(index + marker.length);
 }
 
 function downloadSkuBarcode(sku, productName = "") {
@@ -244,20 +293,6 @@ function downloadSkuBarcode(sku, productName = "") {
   } catch (error) {
     toast.error(error?.message || "Failed to generate barcode");
   }
-}
-
-function buildBarcodeZipEntryName(productName, sku, usedNames) {
-  const namePart = sanitizeFilenamePart(productName, "product");
-  const skuPart = sanitizeFilenamePart(sku, "sku");
-  let base = `${namePart}-${skuPart}-barcode.png`;
-  let candidate = base;
-  let index = 2;
-  while (usedNames.has(candidate)) {
-    candidate = `${namePart}-${skuPart}-barcode-${index}.png`;
-    index += 1;
-  }
-  usedNames.add(candidate);
-  return candidate;
 }
 
 function parseProductListResponse(response) {
@@ -867,9 +902,7 @@ export default function InventoryVault() {
         return;
       }
 
-      const zip = new JSZip();
-      const usedNames = new Set();
-      let generatedCount = 0;
+      const barcodeItems = [];
       let skippedCount = 0;
 
       for (const item of allResults) {
@@ -880,29 +913,37 @@ export default function InventoryVault() {
         }
 
         try {
-          const productName = item?.product?.name || item?.title || "product";
-          const canvas = createSkuBarcodeCanvas(sku);
-          const blob = await canvasToPngBlob(canvas);
-          const filename = buildBarcodeZipEntryName(productName, sku, usedNames);
-          zip.file(filename, blob);
-          generatedCount += 1;
+          const productName = item?.product?.name || item?.title || "";
+          const canvas = createPrintBarcodeLabelCanvas(
+            sku,
+            productName,
+            item?.size,
+            item?.weightage
+          );
+          barcodeItems.push({
+            sku,
+            imageBase64: canvasToPngBase64(canvas),
+            imageWidth: canvas.width,
+            imageHeight: canvas.height,
+          });
         } catch {
           skippedCount += 1;
         }
       }
 
-      if (!generatedCount) {
+      if (!barcodeItems.length) {
         toast.error("No SKU codes found to generate barcodes");
         return;
       }
 
       const stamp = new Date().toISOString().slice(0, 10);
       const catalogLabel = catalogueQuery.catalog || "all";
-      const zipBlob = await zip.generateAsync({ type: "blob" });
-      triggerBlobDownload(zipBlob, `sku-barcodes-${catalogLabel}-${stamp}.zip`);
+      await exportSkuBarcodesToExcel(`sku-barcodes-${catalogLabel}-${stamp}.xlsx`, barcodeItems);
 
       const skipNote = skippedCount ? ` (${skippedCount} skipped)` : "";
-      toast.success(`Downloaded ${generatedCount} barcode${generatedCount > 1 ? "s" : ""}${skipNote}`);
+      toast.success(
+        `Downloaded ${barcodeItems.length} barcode${barcodeItems.length > 1 ? "s" : ""} in Excel (4×6, 8/page)${skipNote}`
+      );
       setDownloadModalOpen(false);
     } catch (err) {
       toast.error(extractApiErrorMessage(err) || "Failed to download barcodes");
@@ -1096,7 +1137,7 @@ export default function InventoryVault() {
         open={downloadModalOpen}
         onClose={closeDownloadModal}
         title="Download Catalogue / Barcodes"
-        subtitle="Choose filters, then download matching variants as Excel or SKU barcode images (ZIP)."
+        subtitle="Choose filters, then download matching variants as catalogue Excel or print-ready SKU barcodes (4×6 Excel, 8 barcodes/page)."
         size="lg"
         footer={
           <>
@@ -1121,7 +1162,7 @@ export default function InventoryVault() {
               disabled={isDownloadingExport}
             >
               {!downloadingBarcodes && <Download size={16} />}
-              Download Barcodes
+              Download Barcodes Excel
             </Button>
             <Button
               onClick={handleDownloadCatalogue}

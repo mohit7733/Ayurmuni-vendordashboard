@@ -139,6 +139,120 @@ export function exportRowsToExcel(filename, rows) {
   XLSX.writeFile(workbook, filename);
 }
 
+/** 4in × 6in print sheet: 2 columns × 4 rows = 8 barcodes per page. */
+const BARCODE_PRINT = {
+  cols: 2,
+  rowsPerPage: 4,
+  perPage: 8,
+  columnWidth: 28,
+  // ~1.45" per label row so 4 rows fit a 6" page with margins
+  imageRowHeight: 104,
+  // Display near native pixel size so bars stay sharp (no heavy downscale)
+  imageWidthPx: 210,
+  imageHeightPx: 120,
+};
+
+function triggerBrowserDownload(blob, filename) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(link.href);
+}
+
+/**
+ * Build a print-ready Excel file with embedded CODE128 barcode PNGs.
+ * Layout: 4" × 6" pages, 8 SKU barcodes per page (2 × 4 grid).
+ * Each image already includes name (above) + barcode + SKU code.
+ *
+ * @param {string} filename
+ * @param {Array<{ sku: string, imageBase64: string, imageWidth?: number, imageHeight?: number }>} items
+ */
+export async function exportSkuBarcodesToExcel(filename, items = []) {
+  if (!items.length) return false;
+
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Ayurmuni Vendor Dashboard";
+  workbook.created = new Date();
+
+  const sheet = workbook.addWorksheet("SKU Barcodes");
+  const { cols, rowsPerPage, perPage, columnWidth, imageRowHeight, imageWidthPx, imageHeightPx } =
+    BARCODE_PRINT;
+
+  for (let c = 1; c <= cols; c += 1) {
+    sheet.getColumn(c).width = columnWidth;
+  }
+
+  // Avoid fit-to-page shrink (that blurs barcode bars). Size rows to the paper instead.
+  sheet.pageSetup = {
+    paperWidth: "4in",
+    paperHeight: "6in",
+    orientation: "portrait",
+    fitToPage: false,
+    scale: 100,
+    horizontalCentered: true,
+    verticalCentered: false,
+    margins: {
+      left: 0.12,
+      right: 0.12,
+      top: 0.12,
+      bottom: 0.12,
+      header: 0,
+      footer: 0,
+    },
+  };
+
+  const pageCount = Math.ceil(items.length / perPage);
+  const rowBreaks = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const pageIndex = Math.floor(i / perPage);
+    const indexOnPage = i % perPage;
+    const colIndex = indexOnPage % cols;
+    const rowOnPage = Math.floor(indexOnPage / cols);
+    const imageRowNumber = pageIndex * rowsPerPage + rowOnPage + 1;
+
+    sheet.getRow(imageRowNumber).height = imageRowHeight;
+
+    const imageId = workbook.addImage({
+      base64: item.imageBase64,
+      extension: "png",
+    });
+
+    const nativeW = Number(item.imageWidth) || imageWidthPx;
+    const nativeH = Number(item.imageHeight) || imageHeightPx;
+    // Prefer near-native size; only shrink if wider/taller than the label slot
+    const scale = Math.min(imageWidthPx / nativeW, imageHeightPx / nativeH, 1);
+    const drawW = Math.max(1, Math.round(nativeW * scale));
+    const drawH = Math.max(1, Math.round(nativeH * scale));
+
+    sheet.addImage(imageId, {
+      tl: { col: colIndex + 0.05, row: imageRowNumber - 1 + 0.05 },
+      ext: { width: drawW, height: drawH },
+      editAs: "oneCell",
+    });
+
+    if (indexOnPage === perPage - 1 && pageIndex < pageCount - 1) {
+      rowBreaks.push({ id: imageRowNumber, max: imageRowNumber, man: 1 });
+    }
+  }
+
+  if (rowBreaks.length) {
+    sheet.rowBreaks = rowBreaks;
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  triggerBrowserDownload(blob, filename);
+  return true;
+}
+
 export const BULK_UPDATE_PRODUCT_HEADERS = [
   "product_id",
   "name",
