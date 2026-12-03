@@ -10,6 +10,7 @@ import {
     AlertCircle,
     Check,
     Trash2,
+    Copy,
     Package,
     Layers,
     IndianRupee,
@@ -826,6 +827,71 @@ export default function EditProduct() {
         }
     };
 
+    const duplicateVariant = async (variant) => {
+        const baseId = Date.now();
+        const duplicatedGallery = (variant.galleryImages || []).map((img, index) => ({
+            ...img,
+            id: baseId + index + 1,
+            file: null,
+            preview: img.media_url || img.preview,
+            is_cover:
+                Boolean(img.is_cover) ||
+                variant.coverImage?.id === img.id ||
+                variant.coverImage?.media_url === img.media_url,
+        }));
+
+        if (duplicatedGallery.length > 0 && !duplicatedGallery.some((img) => img.is_cover)) {
+            duplicatedGallery[0].is_cover = true;
+        }
+
+        const coverImage = duplicatedGallery.find((img) => img.is_cover) || null;
+        const media = duplicatedGallery.map((item) => ({
+            media_url: item.media_url,
+            media_type: "image",
+            is_cover: Boolean(item.is_cover),
+        }));
+
+        const newVariant = {
+            ...variant,
+            id: baseId,
+            vendor_sku_code: `${variant.vendor_sku_code || generateSKU()}-COPY-${String(baseId).slice(-4)}`,
+            title: `${variant.title || "Variant"} (Copy)`,
+            is_default: false,
+            prescription_required: Boolean(variant.prescription_required),
+            coverImage,
+            galleryImages: duplicatedGallery,
+            media,
+            approval_status: "pending",
+            is_active: true,
+        };
+
+        try {
+            setlodervr(true);
+            const response = await vendorService?.addVariants(
+                id,
+                mapVariantToApiPayload({ ...newVariant, approval_status: "pending" })
+            );
+
+            if (response?.data?.success) {
+                setVariants((prevVariants) => [
+                    ...prevVariants,
+                    {
+                        ...newVariant,
+                        id: response.data?.data?.id || baseId,
+                    },
+                ]);
+                toast.success("Variant duplicated successfully");
+            } else {
+                toast.error(response?.data?.message || "Failed to duplicate variant");
+            }
+        } catch (error) {
+            console.error(error);
+            toast.error(extractApiErrorMessage(error, "Failed to duplicate variant"));
+        } finally {
+            setlodervr(false);
+        }
+    };
+
     const setDefaultVariant = (id) => {
         setVariants(variants.map(v => ({ ...v, is_default: v.id === id })));
         toast.success("Default variant updated");
@@ -1383,6 +1449,9 @@ export default function EditProduct() {
                                             <div className="col-actions">
                                                 <button onClick={() => editVariant(variant)} title="Edit">
                                                     <Edit size={16} />
+                                                </button>
+                                                <button onClick={() => duplicateVariant(variant)} title="Duplicate">
+                                                    <Copy size={16} />
                                                 </button>
                                                 <button onClick={() => deleteVariant(variant.id)} title="Delete">
                                                     <Trash2 size={16} />

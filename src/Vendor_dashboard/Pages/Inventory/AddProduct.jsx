@@ -744,25 +744,37 @@ export default function AddProduct() {
   };
 
   const duplicateVariant = (variant) => {
-    // Create deep copy of variant data
-    const duplicatedGallery = variant.galleryImages?.map(img => ({
+    const baseId = Date.now();
+    const duplicatedGallery = (variant.galleryImages || []).map((img, index) => ({
       ...img,
-      id: Date.now() + Math.random(),
-      is_cover: false, // Don't duplicate as cover
-      is_new: true,
-      // Keep media_url for existing images
-    })) || [];
+      id: baseId + index + 1,
+      file: null,
+      preview: img.media_url || img.preview,
+      is_cover: Boolean(img.is_cover) || variant.coverImage?.id === img.id || variant.coverImage?.media_url === img.media_url,
+    }));
+
+    // Ensure at least one cover image when the source had images
+    if (duplicatedGallery.length > 0 && !duplicatedGallery.some((img) => img.is_cover)) {
+      duplicatedGallery[0].is_cover = true;
+    }
+
+    const coverImage = duplicatedGallery.find((img) => img.is_cover) || null;
+    const media = duplicatedGallery.map((item) => ({
+      media_url: item.media_url,
+      media_type: "image",
+      is_cover: Boolean(item.is_cover),
+    }));
 
     const newVariant = {
       ...variant,
-      id: Date.now(),
-      vendor_sku_code: `${variant.vendor_sku_code}-COPY-${Date.now().toString().slice(-4)}`,
+      id: baseId,
+      vendor_sku_code: `${variant.vendor_sku_code || generateSKU()}-COPY-${String(baseId).slice(-4)}`,
+      title: `${variant.title || "Variant"} (Copy)`,
       is_default: false,
-      prescription_required: false,
-      title: `${variant.title} (Copy)`,
-      coverImage: variant.coverImage ? { ...variant.coverImage, id: Date.now() } : null,
+      prescription_required: Boolean(variant.prescription_required),
+      coverImage,
       galleryImages: duplicatedGallery,
-      media: variant.media?.map(m => ({ ...m })) || [],
+      media,
     };
 
     setVariants([...variants, newVariant]);
