@@ -3,20 +3,21 @@ import React, { useRef } from 'react';
 import { motion, useMotionValue } from 'framer-motion';
 import { VideoOff, MicOff } from 'lucide-react';
 
-const VideoPip = ({ videoRef, isCameraOff, isMuted, onDragEnd }) => {
+const VideoPip = ({ videoRef, isCameraOff, isMuted, onDragEnd, embedded = false }) => {
   const constraintsRef = useRef(null);
   const x = useMotionValue(0);
   const y = useMotionValue(0);
 
   return (
-    <div ref={constraintsRef} className="fixed inset-0 pointer-events-none">
+    <div ref={constraintsRef} className={`${embedded ? "absolute" : "fixed"} inset-0 pointer-events-none`}>
       <motion.div
         drag
         dragConstraints={constraintsRef}
         dragMomentum={false}
+        dragElastic={0}
         onDragEnd={onDragEnd}
         style={{ x, y }}
-        className="absolute bottom-20 right-4 w-36 md:w-44 rounded-xl overflow-hidden shadow-2xl border-2 border-white/20 bg-black pointer-events-auto cursor-move z-30"
+        className={`absolute bottom-16 right-3 rounded-xl overflow-hidden shadow-2xl border-2 border-white/20 bg-black pointer-events-auto cursor-move z-30 ${embedded ? "w-[38%] max-w-[9.5rem] min-w-[4.5rem]" : "w-36 md:w-44"}`}
         whileDrag={{ scale: 1.02 }}
         initial={{ scale: 0, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}

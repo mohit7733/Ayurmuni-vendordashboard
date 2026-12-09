@@ -51,21 +51,190 @@ input[type="number"] {
   width: 100%;
 }
 
-.video-call-window .crossicomn {
+.video-call-frame {
+  position: fixed;
+  z-index: 9999999;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  transform: none;
+}
+
+.video-call-frame video,
+.video-call-frame canvas,
+.video-call-frame img {
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
+}
+
+.video-call-window {
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.video-call-frame:hover .video-call-window {
+  box-shadow:
+    0 22px 56px rgba(0, 0, 0, 0.48),
+    0 0 0 1px rgba(52, 211, 153, 0.38);
+}
+
+.video-call-chrome {
   position: absolute;
-  right: 10px;
-  top: 7px;
-  background: #fff;
-  z-index: 10000;
-  width: 24px;
-  height: 24px;
-  border-radius: 12px;
-  padding: 4px;
-  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  z-index: 40;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+  border-radius: 24px 24px 0 0;
+  background: linear-gradient(180deg, #163028 0%, #0e1c18 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
+
+.video-call-chrome-grip {
+  display: grid;
+  grid-template-columns: repeat(2, 3px);
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.video-call-chrome-grip i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(167, 243, 208, 0.7);
+}
+
+.video-call-chrome-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(236, 253, 245, 0.88);
+}
+
+.video-call-chrome-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.video-call-size-group {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.video-call-size-group button,
+.video-call-close {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.video-call-size-group button:hover {
+  background: #0d614e;
+  color: #fff;
+}
+
+.video-call-close {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+}
+
+.video-call-close:hover {
+  background: #dc2626;
+  border-color: transparent;
+  color: #fff;
+}
+
+.video-call-resize {
+  position: absolute;
+  z-index: 30;
+  touch-action: none;
+}
+
+.video-call-resize-n,
+.video-call-resize-s {
+  left: 16px;
+  right: 16px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.video-call-resize-n { top: 0; }
+.video-call-resize-s { bottom: 0; }
+
+.video-call-resize-e,
+.video-call-resize-w {
+  top: 16px;
+  bottom: 16px;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.video-call-resize-e { right: 0; }
+.video-call-resize-w { left: 0; }
+
+.video-call-resize-nw,
+.video-call-resize-ne,
+.video-call-resize-sw,
+.video-call-resize-se {
+  width: 18px;
+  height: 18px;
+  z-index: 32;
+}
+
+.video-call-resize-nw { top: 0; left: 0; cursor: nwse-resize; }
+.video-call-resize-ne { top: 0; right: 0; cursor: nesw-resize; }
+.video-call-resize-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.video-call-resize-se { bottom: 0; right: 0; cursor: nwse-resize; }
+
+.video-call-resize-se::after,
+.video-call-resize-nw::after,
+.video-call-resize-ne::after,
+.video-call-resize-sw::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(167, 243, 208, 0.95);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.video-call-resize-se:hover::after,
+.video-call-resize-nw:hover::after,
+.video-call-resize-ne:hover::after,
+.video-call-resize-sw:hover::after {
+  opacity: 1;
+}
+
+.video-call-resize-nw::after { left: 6px; top: 6px; border-right: 0; border-bottom: 0; border-radius: 10px 0 0 0; }
+.video-call-resize-ne::after { right: 6px; top: 6px; border-left: 0; border-bottom: 0; border-radius: 0 10px 0 0; }
+.video-call-resize-sw::after { left: 6px; bottom: 6px; border-right: 0; border-top: 0; border-radius: 0 0 0 10px; }
+.video-call-resize-se::after { right: 6px; bottom: 6px; border-left: 0; border-top: 0; border-radius: 0 0 10px 0; }
 
 .video-call-window button,
 .video-call-window a,

@@ -10,7 +10,8 @@ const VideoHeader = ({
   isCameraOff,
   networkQuality,
   isRecording,
-  recordingDuration 
+  recordingDuration,
+  embedded = false,
 }) => {
   const formatDuration = (secs) => {
     const m = Math.floor(secs / 60);
@@ -29,7 +30,7 @@ const VideoHeader = ({
       initial={{ y: -50, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.3 }}
-      className="sticky top-4 z-50 mx-4"
+      className={embedded ? "z-20 mx-3" : "sticky top-4 z-50 mx-4"}
     >
       <div className="bg-gradient-to-r from-[#0a4d3e] to-[#0d614e] rounded-xl shadow-lg backdrop-blur-sm border border-white/10">
         <div className="px-4 py-2">

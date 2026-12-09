@@ -84,7 +84,7 @@ const getEndTimeTimestamp = (endTime) => {
 
 const VIDEO_PLAY_CONFIG = { fit: "contain" };
 
-export default function DoctorVideoCall({ consultationId: consultationIdProp, patientDetails, onCallEnd }) {
+export default function DoctorVideoCall({ consultationId: consultationIdProp, patientDetails, onCallEnd, embedded = false }) {
   const { consultationId: consultationIdParam } = useParams();
   const consultationId = consultationIdProp || consultationIdParam;
 
@@ -542,8 +542,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
 
     setCallState("ended");
     toast.success("Consultation ended");
-    if (onCallEnd) onCallEnd();
-  }, [applyStatus, cleanupAgora, consultationId, isRecording, onCallEnd, toggleRecording]);
+  }, [applyStatus, cleanupAgora, consultationId, isRecording, toggleRecording]);
 
   const toggleMic = useCallback(async () => {
     const { audio } = localTracksRef.current;
@@ -604,7 +603,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
 
   if (checkingPermissions || loadingStatus) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center">
+      <div className={`${embedded ? "h-full" : "min-h-screen"} bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center`}>
         <div className="text-center">
           <div
             className="w-16 h-16 mx-auto rounded-full border-4 border-t-transparent animate-spin"
@@ -622,7 +621,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
     const endedPresentation = getCallEndedPresentation(callStatusData);
 
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center p-4">
+      <div className={`${embedded ? "h-full" : "min-h-screen"} bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center p-4`}>
         <motion.div
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -645,11 +644,15 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
             </p>
           )}
           <button
-            onClick={e => {
-              // onCallEnd()
-              window.location.reload()
+            type="button"
+            onClick={() => {
+              if (onCallEnd) {
+                onCallEnd();
+                return;
+              }
+              window.history.back();
             }}
-            className="px-6 py-2 bg-[#0a4d3e] text-white rounded-lg hover:bg-[#0d614e] transition-colors"
+            className="video-call-no-drag px-6 py-2 bg-[#0a4d3e] text-white rounded-lg hover:bg-[#0d614e] transition-colors"
           >
             Close
           </button>
@@ -664,7 +667,9 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
   return (
     <div
       ref={containerRef}
-      className="relative min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 overflow-hidden"
+      className={embedded
+        ? "relative flex h-full w-full flex-col overflow-hidden bg-[#0c1210] pt-14"
+        : "relative min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 overflow-hidden"}
     >
       {timeUntilEnd !== null && timeUntilEnd > 0 && timeUntilEnd <= 300 && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2  rounded-lg bg-amber-500/95 px-4 py-2 text-center text-sm font-semibold text-white shadow-lg" style={{ zIndex: 1000 }}>
@@ -672,6 +677,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
         </div>
       )}
       <VideoHeader
+        embedded={embedded}
         patientName={patientDetails?.first_name}
         duration={duration}
         isMuted={isMuted}
@@ -681,7 +687,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
         recordingDuration={recordingDuration}
       />
 
-      <div className="relative h-[100vh] mx-4">
+      <div className={embedded ? "relative mx-2 mb-2 min-h-0 flex-1" : "relative h-[100vh] mx-4"}>
         <div className="relative w-full h-full bg-black/50 rounded-2xl overflow-hidden shadow-2xl">
           <div
             ref={remoteVideoRef}
@@ -693,7 +699,9 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
           )}
 
           {callState !== "active" && callState !== "joining" && (
-            <div className="absolute inset-0 flex flex-col items-center top-40 bg-black/80 z-10">
+            <div className={embedded
+              ? "absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/80 px-3 text-center"
+              : "absolute inset-0 flex flex-col items-center top-40 bg-black/80 z-10"}>
               {callState === "idle" ? (
                 <>
                   <Video size={48} className="text-gray-600 mb-3" />
@@ -740,6 +748,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
 
       {callState === "active" && (
         <VideoPip
+          embedded={embedded}
           videoRef={localVideoRef}
           isCameraOff={isCameraOff}
           isMuted={isMuted}
@@ -748,6 +757,7 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
       )}
 
       <VideoControls
+        embedded={embedded}
         isMuted={isMuted}
         isCameraOff={isCameraOff}
         isRecording={isRecording}

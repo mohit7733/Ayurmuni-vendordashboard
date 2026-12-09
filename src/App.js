@@ -17,9 +17,8 @@ import InventoryVault from "./Vendor_dashboard/Pages/Inventory/Inventory";
 import AddProduct from "./Vendor_dashboard/Pages/Inventory/AddProduct";
 import EditProduct from "./Vendor_dashboard/Pages/Inventory/editproduct";
 import Messenger from "./Doctor_dashboard/components/messenger/messanger";
-import { Rnd } from "react-rnd";
-import { X } from "lucide-react";
 import DietPlanList from "./Doctor_dashboard/components/Diets/Diets";
+import FloatingVideoWindow from "./Doctor_dashboard/components/videocall/FloatingVideoWindow";
 
 const PrivacyPolicyPage = lazy(() => import("./policy/privacy"));
 const TermsOfUsePage = lazy(() => import("./policy/termsofuse"));
@@ -71,37 +70,11 @@ const VendorImagesGeneration = lazy(() => import("./common/imagegeneration"));
 const ComingSoonFinance = () => (
   <UnavailableFeature
     title="Finance"
-    
+
     description="Earnings, settlements, and payouts will be available here."
     backendNote="Finance is coming soon. We'll enable this section once payout APIs are ready."
   />
 );
-
-const VIDEO_RND_CANCEL =
-  "button, a, input, textarea, select, label, .crossicomn, .video-call-no-drag";
-
-function getVideoWindowFrame() {
-  if (typeof window === "undefined") {
-    return { x: 24, y: 16, width: 400, height: 550 };
-  }
-  const width = Math.min(400, Math.max(280, window.innerWidth - 16));
-  const height = Math.min(550, Math.max(360, window.innerHeight - 24));
-  return {
-    width,
-    height,
-    x: Math.max(8, window.innerWidth - width - 12),
-    y: Math.max(8, window.innerHeight - height - 12),
-  };
-}
-
-function isVideoControlTarget(target) {
-  return Boolean(target?.closest?.(VIDEO_RND_CANCEL));
-}
-
-function keepVideoControlClick(event) {
-  if (!isVideoControlTarget(event.target)) return;
-  event.stopPropagation();
-}
 
 const ComingSoonCoupons = () => (
   <UnavailableFeature
@@ -149,172 +122,156 @@ function App() {
     patient: null,
     showCall: false
   });
+  const closeVideoCall = () => setvideodetails((current) => ({ ...current, showCall: false }));
 
   return (
     <>
       <Toaster position="top-right" />
       {
         videodetails?.showCall && videodetails?.appointment && videodetails?.patient && (
-          <Rnd
-            default={getVideoWindowFrame()}
-            minWidth={280}
-            minHeight={320}
-            bounds="window"
-            cancel={VIDEO_RND_CANCEL}
-            enableUserSelectHack={false}
-            style={{
-              zIndex: 9999999,
-              position: "fixed",
-            }}
+          <FloatingVideoWindow
+            onClose={closeVideoCall}
           >
-            <div
-              className="video-call-window relative w-full h-full rounded-3xl overflow-hidden shadow-2xl bg-black"
-              onMouseDown={keepVideoControlClick}
-              onTouchStart={keepVideoControlClick}
-            >
-              <DoctorVideoCall consultationId={videodetails?.appointment?.id} patientDetails={videodetails?.patient} />
-              <span
-                className="crossicomn video-call-no-drag"
-                onMouseDown={(event) => event.stopPropagation()}
-                onTouchStart={(event) => event.stopPropagation()}
-                onClick={() => setvideodetails({ ...videodetails, showCall: false })}
-              >
-                <X size={16} />
-              </span>
-            </div>
-          </Rnd>
-        )}
+            <DoctorVideoCall
+              embedded
+              consultationId={videodetails?.appointment?.id}
+              patientDetails={videodetails?.patient}
+              onCallEnd={closeVideoCall}
+            />
+          </FloatingVideoWindow>
+        )
+      }
       <BrowserRouter>
         <OnboardingRedirect />
         <Suspense fallback={<LoadingFallback />}>
-        <Routes>
-          {/* Reference route only — patient app integration is a separate repository */}
-          <Route path="patvideocall/:token/:consultationId" element={<PatientVideoCallWeb />} />
-          {/* PUBLIC ROUTES */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-          <Route path="/terms-conditions" element={<TermsOfUsePage />} />
-          {/* Password reset is OTP-login only for now — keep these pages unrouted.
+          <Routes>
+            {/* Reference route only — patient app integration is a separate repository */}
+            <Route path="patvideocall/:token/:consultationId" element={<PatientVideoCallWeb />} />
+            {/* PUBLIC ROUTES */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms-conditions" element={<TermsOfUsePage />} />
+            {/* Password reset is OTP-login only for now — keep these pages unrouted.
           <Route path="/login/forgot-password" element={<ForgotPassword />} />
           <Route path="/login/reset-password/:token?" element={<ResetPassword />} />
           */}
-          <Route path="/unauthorized" element={<Unauthorized />} />
+            <Route path="/unauthorized" element={<Unauthorized />} />
 
-          {/* DOCTOR ROUTES */}
-          {isAuthenticated && role === "doctor" && (
-            <>
-              <Route path="/doctor/onboarding" element={<DoctorOnboarding />} />
-              <Route
-                path="/doctor"
-                element={
-                  <ProtectedRoute>
-                    <DoctorLayout />
-                  </ProtectedRoute>
-                }
-              >
-                <Route index element={<Navigate to="dashboard" replace />} />
-                <Route path="dashboard" element={<DoctorDashboard />} />
-                <Route path="availability" element={<DoctorAvailabilityCalendar2 />} />
-                <Route path="appointments" element={<AppointmentsPage />} />
-                <Route path="appointments/:type/:appointmentId" element={<AppointmentDetail videodetails={setvideodetails} />} />
-                <Route path="patients" element={<PatientManagement />} />
-                {/* <Route path="patients/detail/:patientId" element={<PatientDetailPage />} /> */}
-                <Route path="patients/:type/:appointmentId" element={<AppointmentDetail videodetails={setvideodetails} />} />
-                <Route path="videocall/:consultationId" element={<DoctorVideoCall />} />
-                <Route path="messenger" element={<Messenger />} />
-                <Route path="messenger/:patientId" element={<Messenger />} />
+            {/* DOCTOR ROUTES */}
+            {isAuthenticated && role === "doctor" && (
+              <>
+                <Route path="/doctor/onboarding" element={<DoctorOnboarding />} />
+                <Route
+                  path="/doctor"
+                  element={
+                    <ProtectedRoute>
+                      <DoctorLayout />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<DoctorDashboard />} />
+                  <Route path="availability" element={<DoctorAvailabilityCalendar2 />} />
+                  <Route path="appointments" element={<AppointmentsPage />} />
+                  <Route path="appointments/:type/:appointmentId" element={<AppointmentDetail videodetails={setvideodetails} />} />
+                  <Route path="patients" element={<PatientManagement />} />
+                  {/* <Route path="patients/detail/:patientId" element={<PatientDetailPage />} /> */}
+                  <Route path="patients/:type/:appointmentId" element={<AppointmentDetail videodetails={setvideodetails} />} />
+                  <Route path="videocall/:consultationId" element={<DoctorVideoCall />} />
+                  <Route path="messenger" element={<Messenger />} />
+                  <Route path="messenger/:patientId" element={<Messenger />} />
 
-                {
-                  isdietitian && (
-                    <>
-                      <Route path="diets" element={<DietPlanList />} />
-                      <Route path="add-diet" element={<DietPlanManager />} />
-                      <Route path="edit-diet/:id" element={<DietPlanManager />} />
-                      <Route path="bulk-upload-diets" element={<BulkUploadDietPlans />} />
-                    </>
-                  )
-                }
-                <Route path="do-donts" element={<DoDontsPage />} />
-                <Route path="do-donts/:id" element={<DoDontsPage />} />
-                <Route path="add-do-donts" element={<EditDoDonts />} />
-                <Route path="edit-do-donts/:id" element={<EditDoDonts />} />
-                <Route path="assessments" element={<Navigate to="/doctor/appointments" replace />} />
-                <Route path="earnings" element={<FinanceDashboard />} />
-                <Route path="reviews" element={<DoctorReviewInsights />} />
-                <Route path="help-support" element={<HelpSupport />} />
-                <Route path="Help-support" element={<Navigate to="/doctor/help-support" replace />} />
-                <Route path="notifications" element={<Notification />} />
-                <Route path="profile" element={<DoctorProfile />} />
-                <Route path="settings" element={<Navigate to="/doctor/profile" replace />} />
-              </Route>
-            </>
-          )}
+                  {
+                    isdietitian && (
+                      <>
+                        <Route path="diets" element={<DietPlanList />} />
+                        <Route path="add-diet" element={<DietPlanManager />} />
+                        <Route path="edit-diet/:id" element={<DietPlanManager />} />
+                        <Route path="bulk-upload-diets" element={<BulkUploadDietPlans />} />
+                      </>
+                    )
+                  }
+                  <Route path="do-donts" element={<DoDontsPage />} />
+                  <Route path="do-donts/:id" element={<DoDontsPage />} />
+                  <Route path="add-do-donts" element={<EditDoDonts />} />
+                  <Route path="edit-do-donts/:id" element={<EditDoDonts />} />
+                  <Route path="assessments" element={<Navigate to="/doctor/appointments" replace />} />
+                  <Route path="earnings" element={<FinanceDashboard />} />
+                  <Route path="reviews" element={<DoctorReviewInsights />} />
+                  <Route path="help-support" element={<HelpSupport />} />
+                  <Route path="Help-support" element={<Navigate to="/doctor/help-support" replace />} />
+                  <Route path="notifications" element={<Notification />} />
+                  <Route path="profile" element={<DoctorProfile />} />
+                  <Route path="settings" element={<Navigate to="/doctor/profile" replace />} />
+                </Route>
+              </>
+            )}
 
-          {/* VENDOR ROUTES */}
-          {isAuthenticated && role === "vendor" && (
-            <>
-              <Route path="/vendor/onboarding" element={<VendorOnboarding />} />
-              <Route
-                path="/vendor"
-                element={
-                  <ProtectedRoute>
-                    <VendorLayout />
-                  </ProtectedRoute>
-                }
-              >
-                <Route index element={<Navigate to="dashboard" replace />} />
-                <Route path="dashboard" element={<Dashboard />} />
-                <Route path="products" element={<InventoryVault />} />
-                <Route path="products/:id" element={<ProductDetail />} />
-                <Route path="stock" element={<VendorStock />} />
-                <Route path="banners" element={<VendorBanners />} />
-                <Route path="catalog" element={<VendorCatalog />} />
-                <Route path="categories" element={<VendorCategories />} />
-                <Route path="brands" element={<VendorBrands />} />
-                <Route path="new-product" element={<AddProduct />} />
-                <Route path="bulk-upload-products" element={<BulkUploadProducts />} />
-                <Route path="image-links" element={<VendorImagesGeneration />} />
-                <Route path="edit-product/:id" element={<EditProduct />} />
-                <Route path="orders" element={<Order />} />
-                <Route path="orders/:id" element={<OrderDetail />} />
-                <Route path="finance" element={<ComingSoonFinance />} />
-                <Route path="finance/wallet" element={<ComingSoonFinance />} />
-                <Route path="finance/settlements" element={<ComingSoonFinance />} />
-                <Route path="finance/withdrawals" element={<ComingSoonFinance />} />
-                <Route path="analytics" element={<VendorAnalytics />} />
-                <Route path="customers" element={<Navigate to="/vendor/orders?view=customers" replace />} />
-                <Route path="customers/:id" element={<CustomerDetail />} />
-                <Route path="coupons" element={<ComingSoonCoupons />} />
-                <Route path="ratings" element={<VendorRatings />} />
-                <Route path="help-support" element={<VendorHelpSupport />} />
-                <Route path="settings" element={<VendorSettings />} />
-                <Route path="profile" element={<VendorProfile />} />
-                <Route path="notifications" element={<VendorNotification />} />
-              </Route>
-            </>
-          )}
+            {/* VENDOR ROUTES */}
+            {isAuthenticated && role === "vendor" && (
+              <>
+                <Route path="/vendor/onboarding" element={<VendorOnboarding />} />
+                <Route
+                  path="/vendor"
+                  element={
+                    <ProtectedRoute>
+                      <VendorLayout />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<Dashboard />} />
+                  <Route path="products" element={<InventoryVault />} />
+                  <Route path="products/:id" element={<ProductDetail />} />
+                  <Route path="stock" element={<VendorStock />} />
+                  <Route path="banners" element={<VendorBanners />} />
+                  <Route path="catalog" element={<VendorCatalog />} />
+                  <Route path="categories" element={<VendorCategories />} />
+                  <Route path="brands" element={<VendorBrands />} />
+                  <Route path="new-product" element={<AddProduct />} />
+                  <Route path="bulk-upload-products" element={<BulkUploadProducts />} />
+                  <Route path="image-links" element={<VendorImagesGeneration />} />
+                  <Route path="edit-product/:id" element={<EditProduct />} />
+                  <Route path="orders" element={<Order />} />
+                  <Route path="orders/:id" element={<OrderDetail />} />
+                  <Route path="finance" element={<ComingSoonFinance />} />
+                  <Route path="finance/wallet" element={<ComingSoonFinance />} />
+                  <Route path="finance/settlements" element={<ComingSoonFinance />} />
+                  <Route path="finance/withdrawals" element={<ComingSoonFinance />} />
+                  <Route path="analytics" element={<VendorAnalytics />} />
+                  <Route path="customers" element={<Navigate to="/vendor/orders?view=customers" replace />} />
+                  <Route path="customers/:id" element={<CustomerDetail />} />
+                  <Route path="coupons" element={<ComingSoonCoupons />} />
+                  <Route path="ratings" element={<VendorRatings />} />
+                  <Route path="help-support" element={<VendorHelpSupport />} />
+                  <Route path="settings" element={<VendorSettings />} />
+                  <Route path="profile" element={<VendorProfile />} />
+                  <Route path="notifications" element={<VendorNotification />} />
+                </Route>
+              </>
+            )}
 
-          {/* REDIRECTS */}
-          <Route
-            path="/"
-            element={
-              isAuthenticated
-                ? <Navigate to={role === "vendor" ? "/vendor/dashboard" : "/doctor/dashboard"} replace />
-                : <Navigate to="/login" replace />
-            }
-          />
+            {/* REDIRECTS */}
+            <Route
+              path="/"
+              element={
+                isAuthenticated
+                  ? <Navigate to={role === "vendor" ? "/vendor/dashboard" : "/doctor/dashboard"} replace />
+                  : <Navigate to="/login" replace />
+              }
+            />
 
-          <Route
-            path="*"
-            element={
-              <Navigate
-                to={isAuthenticated ? ("/" + role + "/dashboard") : "/login"}
-                replace
-              />
-            }
-          />
+            <Route
+              path="*"
+              element={
+                <Navigate
+                  to={isAuthenticated ? ("/" + role + "/dashboard") : "/login"}
+                  replace
+                />
+              }
+            />
 
-        </Routes>
+          </Routes>
         </Suspense>
       </BrowserRouter>
     </>
