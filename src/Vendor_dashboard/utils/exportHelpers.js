@@ -139,17 +139,38 @@ export function exportRowsToExcel(filename, rows) {
   XLSX.writeFile(workbook, filename);
 }
 
-/** 4in × 6in print sheet: 2 columns × 4 rows = 8 barcodes per page. */
+/**
+ * One sticker column on a 4×6 sheet.
+ * Name and SKU code are 9px Excel text (6.75pt) in that same column.
+ * Only the bars are an image, stored larger than the print size.
+ */
+const LABEL_TEXT_PX = 9;
+const LABEL_TEXT_PT = (LABEL_TEXT_PX * 72) / 96;
+
 const BARCODE_PRINT = {
-  cols: 2,
+  cols: 1,
   rowsPerPage: 4,
-  perPage: 8,
-  columnWidth: 28,
-  // ~1.45" per label row so 4 rows fit a 6" page with margins
-  imageRowHeight: 104,
-  // Display near native pixel size so bars stay sharp (no heavy downscale)
-  imageWidthPx: 210,
-  imageHeightPx: 120,
+  perPage: 4,
+  rowsPerLabel: 3,
+  columnWidth: 44,
+  nameRowHeight: 14,
+  barcodeRowHeight: 56,
+  skuRowHeight: 14,
+  nameFontSize: LABEL_TEXT_PT,
+  skuFontSize: LABEL_TEXT_PT,
+  imageWidthPx: 280,
+  imageHeightPx: 58,
+  paperWidth: "4in",
+  paperHeight: "6in",
+  marginInches: 0.14,
+};
+
+const STICKER_EDGE = { style: "medium", color: { argb: "FF222222" } };
+
+const LABEL_FILL = {
+  type: "pattern",
+  pattern: "solid",
+  fgColor: { argb: "FFFFFFFF" },
 };
 
 function triggerBrowserDownload(blob, filename) {
@@ -162,13 +183,115 @@ function triggerBrowserDownload(blob, filename) {
   URL.revokeObjectURL(link.href);
 }
 
+const EMU_PER_PIXEL = 9525;
+
+function columnWidthToPixels(width) {
+  // Excel's Calibri 11 column-width → screen-pixel conversion at 96 DPI.
+  return Math.floor(((256 * width + Math.floor(128 / 7)) / 256) * 7);
+}
+
 /**
- * Build a print-ready Excel file with embedded CODE128 barcode PNGs.
- * Layout: 4" × 6" pages, 8 SKU barcodes per page (2 × 4 grid).
- * Each image already includes name (above) + barcode + SKU code.
+ * ExcelJS stores a fractional cell offset in an internal unit (size × 10000)
+ * and writes that number straight out as EMUs. Convert a pixel inset into
+ * that fraction so the barcode sits in the middle of the label.
+ */
+function anchorFraction(offsetPx, excelUnit) {
+  if (!excelUnit) return 0;
+  const emu = Math.max(0, offsetPx) * EMU_PER_PIXEL;
+  return Math.min(0.95, emu / excelUnit);
+}
+
+function rowHeightToPixels(points) {
+  return Math.round((points * 96) / 72);
+}
+
+function buildLabelName(item) {
+  const name = String(item?.productName || "").trim();
+  const sizeWeight = [item?.size, item?.weightage]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean)
+    .join(" ");
+  if (name && sizeWeight) return `${name} (${sizeWeight})`;
+  return name || sizeWeight || "Product";
+}
+
+function applyStickerChrome(cell, position, { wrapText }) {
+  const border = { left: STICKER_EDGE, right: STICKER_EDGE };
+  if (position === "top") border.top = STICKER_EDGE;
+  if (position === "bottom") border.bottom = STICKER_EDGE;
+  cell.fill = LABEL_FILL;
+  cell.border = border;
+  cell.alignment = {
+    horizontal: "center",
+    vertical: "middle",
+    wrapText,
+    shrinkToFit: !wrapText,
+  };
+}
+
+function writeLabelName(cell, item, fontSize) {
+  cell.value = buildLabelName(item);
+  cell.numFmt = "@";
+  cell.font = {
+    name: "Arial",
+    size: fontSize,
+    bold: true,
+    color: { argb: "FF111111" },
+  };
+  applyStickerChrome(cell, "top", { wrapText: true });
+}
+
+function writeLabelSku(cell, item, fontSize) {
+  // Print the system SKU (v00…), which is the value encoded in the bars.
+  cell.value = String(item?.sku || "").trim();
+  cell.numFmt = "@";
+  cell.font = {
+    name: "Arial",
+    size: fontSize,
+    bold: true,
+    color: { argb: "FF111111" },
+  };
+  applyStickerChrome(cell, "bottom", { wrapText: false });
+}
+
+/**
+ * ExcelJS does not write custom paper size. Inject 4in × 6in so the
+ * printer uses the label sheet instead of shrinking onto Letter.
+ */
+async function applyLabelPaperSize(buffer, paperWidth, paperHeight) {
+  const jszipModule = await import("jszip");
+  const JSZip = jszipModule.default || jszipModule;
+  const zip = await JSZip.loadAsync(buffer);
+  const sheetPaths = Object.keys(zip.files).filter((name) =>
+    /^xl\/worksheets\/sheet\d+\.xml$/.test(name)
+  );
+
+  await Promise.all(
+    sheetPaths.map(async (path) => {
+      const file = zip.file(path);
+      if (!file) return;
+      let xml = await file.async("string");
+      if (xml.includes("paperWidth=")) return;
+      if (xml.includes("<pageSetup")) {
+        xml = xml.replace(
+          "<pageSetup",
+          `<pageSetup paperWidth="${paperWidth}" paperHeight="${paperHeight}"`
+        );
+      }
+      zip.file(path, xml);
+    })
+  );
+
+  return zip.generateAsync({ type: "arraybuffer" });
+}
+
+/**
+ * Print-ready stickers in one column. Product name (9px) above the barcode,
+ * SKU code (9px, v00…) below it. Bars are a high-resolution CODE128 image
+ * sized for the sticker so Excel does not stretch them.
  *
  * @param {string} filename
- * @param {Array<{ sku: string, imageBase64: string, imageWidth?: number, imageHeight?: number }>} items
+ * @param {Array<{ sku: string, productName?: string, vendorSku?: string, size?: string, weightage?: string, imageBase64: string, imageWidth?: number, imageHeight?: number }>} items
  */
 export async function exportSkuBarcodesToExcel(filename, items = []) {
   if (!items.length) return false;
@@ -179,34 +302,54 @@ export async function exportSkuBarcodesToExcel(filename, items = []) {
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet("SKU Barcodes");
-  const { cols, rowsPerPage, perPage, columnWidth, imageRowHeight, imageWidthPx, imageHeightPx } =
-    BARCODE_PRINT;
+  const {
+    cols,
+    rowsPerPage,
+    perPage,
+    rowsPerLabel,
+    columnWidth,
+    nameRowHeight,
+    barcodeRowHeight,
+    skuRowHeight,
+    nameFontSize,
+    skuFontSize,
+    imageWidthPx,
+    imageHeightPx,
+    paperWidth,
+    paperHeight,
+    marginInches,
+  } = BARCODE_PRINT;
 
-  for (let c = 1; c <= cols; c += 1) {
-    sheet.getColumn(c).width = columnWidth;
-  }
+  sheet.getColumn(1).width = columnWidth;
+  sheet.views = [{ showGridLines: false }];
 
-  // Avoid fit-to-page shrink (that blurs barcode bars). Size rows to the paper instead.
+  // 100% scale. Fit-to-page would shrink the bars and the type.
   sheet.pageSetup = {
-    paperWidth: "4in",
-    paperHeight: "6in",
     orientation: "portrait",
     fitToPage: false,
     scale: 100,
+    horizontalDpi: 600,
+    verticalDpi: 600,
     horizontalCentered: true,
     verticalCentered: false,
+    showGridLines: false,
     margins: {
-      left: 0.12,
-      right: 0.12,
-      top: 0.12,
-      bottom: 0.12,
+      left: marginInches,
+      right: marginInches,
+      top: marginInches,
+      bottom: marginInches,
       header: 0,
       footer: 0,
     },
   };
 
+  const colWidthPx = columnWidthToPixels(columnWidth);
+  const barcodeRowPx = rowHeightToPixels(barcodeRowHeight);
+  const colAnchorUnit = Math.floor(columnWidth * 10000);
+  const rowAnchorUnit = Math.floor(barcodeRowHeight * 10000);
   const pageCount = Math.ceil(items.length / perPage);
   const rowBreaks = [];
+  let lastRow = 1;
 
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
@@ -214,9 +357,22 @@ export async function exportSkuBarcodesToExcel(filename, items = []) {
     const indexOnPage = i % perPage;
     const colIndex = indexOnPage % cols;
     const rowOnPage = Math.floor(indexOnPage / cols);
-    const imageRowNumber = pageIndex * rowsPerPage + rowOnPage + 1;
+    const nameRow = pageIndex * rowsPerPage * rowsPerLabel + rowOnPage * rowsPerLabel + 1;
+    const barcodeRow = nameRow + 1;
+    const skuRow = nameRow + 2;
+    const excelCol = colIndex + 1;
 
-    sheet.getRow(imageRowNumber).height = imageRowHeight;
+    sheet.getRow(nameRow).height = nameRowHeight;
+    sheet.getRow(barcodeRow).height = barcodeRowHeight;
+    sheet.getRow(skuRow).height = skuRowHeight;
+
+    writeLabelName(sheet.getCell(nameRow, excelCol), item, nameFontSize);
+
+    const barcodeCell = sheet.getCell(barcodeRow, excelCol);
+    barcodeCell.value = "";
+    applyStickerChrome(barcodeCell, "middle", { wrapText: false });
+
+    writeLabelSku(sheet.getCell(skuRow, excelCol), item, skuFontSize);
 
     const imageId = workbook.addImage({
       base64: item.imageBase64,
@@ -225,19 +381,23 @@ export async function exportSkuBarcodesToExcel(filename, items = []) {
 
     const nativeW = Number(item.imageWidth) || imageWidthPx;
     const nativeH = Number(item.imageHeight) || imageHeightPx;
-    // Prefer near-native size; only shrink if wider/taller than the label slot
     const scale = Math.min(imageWidthPx / nativeW, imageHeightPx / nativeH, 1);
     const drawW = Math.max(1, Math.round(nativeW * scale));
     const drawH = Math.max(1, Math.round(nativeH * scale));
+    const offsetX = anchorFraction((colWidthPx - drawW) / 2, colAnchorUnit);
+    const offsetY = anchorFraction((barcodeRowPx - drawH) / 2, rowAnchorUnit);
 
     sheet.addImage(imageId, {
-      tl: { col: colIndex + 0.05, row: imageRowNumber - 1 + 0.05 },
+      tl: { col: colIndex + offsetX, row: barcodeRow - 1 + offsetY },
       ext: { width: drawW, height: drawH },
       editAs: "oneCell",
     });
 
+    lastRow = skuRow;
+
     if (indexOnPage === perPage - 1 && pageIndex < pageCount - 1) {
-      rowBreaks.push({ id: imageRowNumber, max: imageRowNumber, man: 1 });
+      // id is the zero-based index of the first row on the next page.
+      rowBreaks.push({ id: skuRow, min: 0, max: 16383, man: 1 });
     }
   }
 
@@ -245,7 +405,10 @@ export async function exportSkuBarcodesToExcel(filename, items = []) {
     sheet.rowBreaks = rowBreaks;
   }
 
-  const buffer = await workbook.xlsx.writeBuffer();
+  sheet.pageSetup.printArea = `A$1:A$${lastRow}`;
+
+  const rawBuffer = await workbook.xlsx.writeBuffer();
+  const buffer = await applyLabelPaperSize(rawBuffer, paperWidth, paperHeight);
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });

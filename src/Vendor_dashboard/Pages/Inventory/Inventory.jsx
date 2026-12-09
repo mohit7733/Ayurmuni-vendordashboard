@@ -182,7 +182,8 @@ function sanitizeFilenamePart(value, fallback = "item") {
     .slice(0, 80) || fallback;
 }
 
-function createSkuBarcodeCanvas(sku, options = {}) {
+/** Bars only. Name and SKU code are written as large Excel text. */
+function createPrintBarcodeCanvas(sku) {
   const value = String(sku || "").trim();
   if (!value) {
     throw new Error("SKU is missing");
@@ -191,75 +192,14 @@ function createSkuBarcodeCanvas(sku, options = {}) {
   const canvas = document.createElement("canvas");
   JsBarcode(canvas, value, {
     format: "CODE128",
-    displayValue: true,
-    font: "monospace",
-    fontOptions: "bold",
-    fontSize: options.fontSize ?? 18,
-    textMargin: 6,
-    height: options.height ?? 80,
-    width: options.width ?? 2,
-    margin: options.margin ?? 12,
+    displayValue: false,
+    height: 260,
+    width: 6,
+    margin: 20,
     background: "#ffffff",
     lineColor: "#000000",
   });
   return canvas;
-}
-
-function formatSizeWeightage(size, weightage) {
-  return [size, weightage]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean)
-    .join(" ");
-}
-
-/** High-res label: name + size/weightage above barcode, SKU under bars. */
-function createPrintBarcodeLabelCanvas(sku, productName = "", size = "", weightage = "") {
-  const barcodeCanvas = createSkuBarcodeCanvas(sku, {
-    width: 3,
-    height: 72,
-    fontSize: 20,
-    margin: 10,
-  });
-
-  const name = String(productName || "").trim();
-  const sizeWeight = formatSizeWeightage(size, weightage);
-  const hasHeader = Boolean(name || sizeWeight);
-  const nameBand = hasHeader ? 36 : 0;
-  const gap = hasHeader ? 4 : 0;
-  const out = document.createElement("canvas");
-  out.width = barcodeCanvas.width;
-  out.height = barcodeCanvas.height + nameBand + gap;
-
-  const ctx = out.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, out.width, out.height);
-
-  if (hasHeader) {
-    ctx.fillStyle = "#111111";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const maxWidth = out.width - 16;
-    const centerX = out.width / 2;
-
-    // Keep size/weightage fully visible; truncate product name if needed.
-    const suffix = sizeWeight ? ` | ${sizeWeight}` : "";
-    ctx.font = "bold 13px Arial";
-    let title = name;
-    let headerText = `${title}${suffix}`;
-    while (title.length > 1 && ctx.measureText(headerText).width > maxWidth) {
-      title = title.slice(0, -1);
-      headerText = `${title}…${suffix}`;
-    }
-    if (!title && sizeWeight) {
-      headerText = sizeWeight;
-    }
-
-    ctx.fillText(headerText, centerX, nameBand / 2);
-  }
-
-  ctx.drawImage(barcodeCanvas, 0, nameBand + gap);
-  return out;
 }
 
 function canvasToPngBase64(canvas) {
@@ -272,26 +212,43 @@ function canvasToPngBase64(canvas) {
   return dataUrl.slice(index + marker.length);
 }
 
-function downloadSkuBarcode(sku, productName = "") {
+function buildBarcodeExportItem({ sku, productName = "", vendorSku = "", size = "", weightage = "" }) {
+  const value = String(sku || "").trim();
+  if (!value) {
+    throw new Error("SKU is missing");
+  }
+
+  const canvas = createPrintBarcodeCanvas(value);
+  return {
+    sku: value,
+    productName: String(productName || "").trim(),
+    vendorSku: String(vendorSku || "").trim(),
+    size: String(size || "").trim(),
+    weightage: String(weightage || "").trim(),
+    imageBase64: canvasToPngBase64(canvas),
+    imageWidth: canvas.width,
+    imageHeight: canvas.height,
+  };
+}
+
+async function downloadSkuBarcode({ sku, productName = "", vendorSku = "", size = "", weightage = "" }) {
   const value = String(sku || "").trim();
   if (!value) {
     toast.error("SKU is missing for this variant");
     return;
   }
 
+  const toastId = toast.loading("Creating barcode Excel…");
   try {
-    const canvas = createSkuBarcodeCanvas(value);
+    const item = buildBarcodeExportItem({ sku: value, productName, vendorSku, size, weightage });
     const namePart = sanitizeFilenamePart(productName, "product");
     const skuPart = sanitizeFilenamePart(value, "sku");
-    const link = document.createElement("a");
-    link.href = canvas.toDataURL("image/png");
-    link.download = `${namePart}-${skuPart}-barcode.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success("Barcode downloaded");
+    await exportSkuBarcodesToExcel(`${namePart}-${skuPart}-barcode.xlsx`, [item]);
+    toast.success("Barcode Excel downloaded. Print at 100% size, then cut the sticker.", {
+      id: toastId,
+    });
   } catch (error) {
-    toast.error(error?.message || "Failed to generate barcode");
+    toast.error(error?.message || "Failed to generate barcode", { id: toastId });
   }
 }
 
@@ -451,13 +408,21 @@ function VariantRow({ product, variant, onToggleStatus }) {
           <button
             type="button"
             className="iv-barcode-download"
-            onClick={() => downloadSkuBarcode(barcodeSku, product.name || variant.title)}
+            onClick={() =>
+              downloadSkuBarcode({
+                sku: barcodeSku,
+                productName: product.name || variant.title || "",
+                vendorSku: variant.vendor_sku_code || "",
+                size: variant.size || "",
+                weightage: variant.weightage || "",
+              })
+            }
             disabled={!barcodeSku}
-            title={barcodeSku ? `Download barcode for ${barcodeSku}` : "SKU required to download barcode"}
-            aria-label={barcodeSku ? `Download barcode for ${barcodeSku}` : "SKU required to download barcode"}
+            title={barcodeSku ? `Download Excel barcode for ${barcodeSku}` : "SKU required to download barcode"}
+            aria-label={barcodeSku ? `Download Excel barcode for ${barcodeSku}` : "SKU required to download barcode"}
           >
             <Download size={14} aria-hidden="true" />
-            Download barcode
+            Download barcode Excel
           </button>
         </div>
       </td>
@@ -913,19 +878,15 @@ export default function InventoryVault() {
         }
 
         try {
-          const productName = item?.product?.name || item?.title || "";
-          const canvas = createPrintBarcodeLabelCanvas(
-            sku,
-            productName,
-            item?.size,
-            item?.weightage
+          barcodeItems.push(
+            buildBarcodeExportItem({
+              sku,
+              productName: item?.product?.name || item?.title || "",
+              vendorSku: item?.vendor_sku_code || "",
+              size: item?.size || "",
+              weightage: item?.weightage || "",
+            })
           );
-          barcodeItems.push({
-            sku,
-            imageBase64: canvasToPngBase64(canvas),
-            imageWidth: canvas.width,
-            imageHeight: canvas.height,
-          });
         } catch {
           skippedCount += 1;
         }
@@ -942,7 +903,7 @@ export default function InventoryVault() {
 
       const skipNote = skippedCount ? ` (${skippedCount} skipped)` : "";
       toast.success(
-        `Downloaded ${barcodeItems.length} barcode${barcodeItems.length > 1 ? "s" : ""} in Excel (4×6, 8/page)${skipNote}`
+        `Downloaded ${barcodeItems.length} barcode${barcodeItems.length > 1 ? "s" : ""} in Excel (4×6, 4 stickers per page, 9px name and SKU). Print at 100% size.${skipNote}`
       );
       setDownloadModalOpen(false);
     } catch (err) {
@@ -1137,7 +1098,7 @@ export default function InventoryVault() {
         open={downloadModalOpen}
         onClose={closeDownloadModal}
         title="Download Catalogue / Barcodes"
-        subtitle="Choose filters, then download matching variants as catalogue Excel or print-ready SKU barcodes (4×6 Excel, 8 barcodes/page)."
+        subtitle="Choose filters, then download a catalogue Excel or product stickers. Each sticker is one column: 9px product name, barcode, then the 9px SKU code such as v00… (4×6, 4 stickers per page). Print at 100% size and cut."
         size="lg"
         footer={
           <>
