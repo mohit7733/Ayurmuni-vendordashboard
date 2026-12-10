@@ -80,6 +80,19 @@ const formatSlotDateTime = (date, time) => {
     });
 };
 
+const getSlotDateTime = (date, time) => {
+    if (!date || !time) return null;
+    const timeText = String(time).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(timeText)) {
+        const parsed = new Date(timeText);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+    const dateText = String(date).trim().slice(0, 10);
+    const normalizedTime = timeText.length === 5 ? `${timeText}:00` : timeText;
+    const parsed = new Date(`${dateText}T${normalizedTime}`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 const formatPackageMoney = (amount, currency = 'INR') => {
     if (amount == null || amount === '') return '—';
     const value = Number(amount);
@@ -279,7 +292,7 @@ const SectionHeader = ({ icon: Icon, title, action, badge }) => (
     </div>
 );
 
-const PatientPackageCard = ({ purchase }) => {
+const PatientPackageCard = ({ purchase, index }) => {
     const paid = Number(purchase.paid_price);
     const original = Number(purchase.original_price);
     const showOriginal = !Number.isNaN(original) && !Number.isNaN(paid) && original > paid;
@@ -306,6 +319,7 @@ const PatientPackageCard = ({ purchase }) => {
     return (
         <div className="rounded-xl border border-emerald-100 bg-gradient-to-br from-emerald-50/90 via-white to-white overflow-hidden">
             <div className="px-3.5 pt-3.5 pb-3">
+                <div className="text-xs font-medium uppercase tracking-wide text-[#0D614E] mb-2 border-b border-gray-100 pb-2 font-semibold">Package {index}</div>
                 <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                         <p className="text-sm font-semibold text-gray-900 leading-snug line-clamp-2">
@@ -444,7 +458,6 @@ const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, 
         return new Date(dateString).toLocaleDateString('en-IN', options);
     };
 
-    console.log(doctor);
 
 
     return (
@@ -975,6 +988,7 @@ InvoiceTemplate.displayName = 'InvoiceTemplate';
 const AppointmentDetail = ({ videodetails }) => {
     const { type, appointmentId } = useParams();
     const navigate = useNavigate();
+    const [showPackage, setShowPackage] = useState(1);
 
     const [loading, setLoading] = useState(true);
     const [dietloading, setdietloading] = useState(false);
@@ -994,6 +1008,7 @@ const AppointmentDetail = ({ videodetails }) => {
     const [savingPrescription, setSavingPrescription] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [showCall, setshowCall] = useState(false)
+    const [nowMs, setNowMs] = useState(() => Date.now());
     // Refs for PDF generation
     const prescriptionRef = useRef();
     const invoiceRef = useRef();
@@ -1068,6 +1083,15 @@ const AppointmentDetail = ({ videodetails }) => {
     useEffect(() => {
         fetchAppointmentDetails();
     }, [appointmentId]);
+
+    useEffect(() => {
+        const end = getSlotDateTime(appointment?.appointment_date, appointment?.end_time);
+        if (!end) return undefined;
+        const delay = end.getTime() - Date.now();
+        if (delay <= 0) return undefined;
+        const timer = setTimeout(() => setNowMs(Date.now()), delay + 250);
+        return () => clearTimeout(timer);
+    }, [appointment?.appointment_date, appointment?.end_time]);
 
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -1869,7 +1893,6 @@ const AppointmentDetail = ({ videodetails }) => {
     const initials = getInitials(patient?.first_name, patient?.last_name);
     const ConsultationIcon = CONSULTATION_TYPES[appointment?.consultation_type]?.icon || Video;
     const consultationLabel = CONSULTATION_TYPES[appointment?.consultation_type]?.label || appointment?.consultation_type;
-
     const tabs = [
         { id: 'prescription', label: 'Prescription', icon: Pill },
         { id: 'questions', label: 'Questions', icon: Notebook },
@@ -1879,14 +1902,11 @@ const AppointmentDetail = ({ videodetails }) => {
         // { id: 'billing', label: 'Billing', icon: IndianRupee },
     ];
 
-    const now = new Date();
-
-    const startTime = new Date(appointment?.start_time);
-    const endTime = new Date(appointment?.end_time);
-
-    const isCallTime =
-        now >= new Date(startTime.getTime() - 5 * 60 * 1000) &&
-        now <= endTime;
+    const callEndTime = getSlotDateTime(appointment?.appointment_date, appointment?.end_time);
+    const callHasEnded = Boolean(callEndTime && nowMs >= callEndTime.getTime());
+    const canStartCall =
+        (appointment?.status === "confirmed" || appointment?.status === "rescheduled") &&
+        !callHasEnded;
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100/50">
@@ -1962,14 +1982,13 @@ const AppointmentDetail = ({ videodetails }) => {
                                     <StatusBadge status={appointment?.status} />
                                 } */}
 
-                                <div className="grid grid-cols-2 gap-2 w-full mt-2">
+                                <div className={`grid gap-2 w-full mt-2 ${canStartCall ? "grid-cols-2" : "grid-cols-1"}`}>
                                     <Link to={`/doctor/messenger/${patient?.id}`} className="flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition-all hover:opacity-80 bg-emerald-50 text-[#0D614E]">
                                         <MessageCircle className="w-3.5 h-3.5" /> Message
                                     </Link>
 
-                                    {/* {console.log(isCallTime)} */}
 
-                                    {(appointment?.status === "confirmed" || appointment?.status === "rescheduled") && (
+                                    {canStartCall && (
                                         <button
                                             onClick={() => {
                                                 videodetails({
@@ -1989,38 +2008,6 @@ const AppointmentDetail = ({ videodetails }) => {
                                 </div>
                             </div>
                         </SectionCard>
-
-                        {/* Patient Package */}
-                        <SectionCard className="overflow-hidden">
-                            <SectionHeader
-                                icon={Package}
-                                title="Active Package"
-                                badge={patientPackages.length || undefined}
-                            />
-                            <div className="p-3.5">
-                                {packagesLoading ? (
-                                    <div className="flex flex-col items-center justify-center gap-2 py-8">
-                                        <Loader2 className="w-5 h-5 animate-spin text-[#0D614E]" />
-                                        <p className="text-[11px] text-gray-400">Loading package…</p>
-                                    </div>
-                                ) : patientPackages.length === 0 ? (
-                                    <div className="flex flex-col items-center text-center py-6 px-2">
-                                        <div className="w-10 h-10 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center mb-2.5">
-                                            <Package className="w-4 h-4 text-gray-300" />
-                                        </div>
-                                        <p className="text-xs font-medium text-gray-600">No active package</p>
-                                        <p className="text-[11px] text-gray-400 mt-0.5">This patient does not have a package on file.</p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-3">
-                                        {patientPackages.map((purchase) => (
-                                            <PatientPackageCard key={purchase.id} purchase={purchase} />
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </SectionCard>
-
                         {/* Appointment Info */}
                         {
                             appointment?.appointment_date &&
@@ -2051,6 +2038,44 @@ const AppointmentDetail = ({ videodetails }) => {
                                 <InfoRow label="Email" value={patient?.email || 'Not provided'} /> */}
                             </div>
                         </SectionCard>
+
+                        {/* Patient Package */}
+                        <SectionCard className="overflow-hidden">
+                            <SectionHeader
+                                icon={Package}
+                                title="Active Package"
+                                badge={patientPackages.length || undefined}
+                            />
+                            <div className="p-3.5">
+                                {packagesLoading ? (
+                                    <div className="flex flex-col items-center justify-center gap-2 py-8">
+                                        <Loader2 className="w-5 h-5 animate-spin text-[#0D614E]" />
+                                        <p className="text-[11px] text-gray-400">Loading package…</p>
+                                    </div>
+                                ) : patientPackages.length === 0 ? (
+                                    <div className="flex flex-col items-center text-center py-6 px-2">
+                                        <div className="w-10 h-10 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center mb-2.5">
+                                            <Package className="w-4 h-4 text-gray-300" />
+                                        </div>
+                                        <p className="text-xs font-medium text-gray-600">No active package</p>
+                                        <p className="text-[11px] text-gray-400 mt-0.5">This patient does not have a package on file.</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {patientPackages.map((purchase, index) => {
+                                            if ((index + 1) <= showPackage) {
+                                                return <PatientPackageCard key={purchase.id} purchase={purchase} index={index + 1} />
+                                            }
+                                        })}
+                                        {
+                                            patientPackages.length > 1 && <button onClick={() => setShowPackage(patientPackages.length == showPackage ? 1 : patientPackages.length)} className="w-full py-2 rounded-xl text-xs font-semibold transition-all hover:opacity-80 bg-emerald-50 text-[#0D614E]">{patientPackages.length == showPackage ? "View Less Packages" : "View All Packages"}</button>
+                                        }
+                                    </div>
+                                )}
+                            </div>
+                        </SectionCard>
+
+
 
                         {/* Emergency Contact */}
                         {/* {(patient?.emergency_contact_name || patient?.emergency_contact_phone) && (
@@ -3471,9 +3496,7 @@ const AppointmentDetail = ({ videodetails }) => {
                                                         </div>
                                                     </div>
 
-                                                    {
-                                                        console.log(formData.dos)
-                                                    }
+
 
                                                     <textarea
                                                         rows={6}

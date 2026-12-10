@@ -277,3 +277,15 @@ textarea:focus {
     border-width: 0;
     box-shadow: 0 0 0 3px rgba(26, 92, 58, 0.08);
 }
+
+/* Global reset zeros react-hot-toast padding. Keep icon and message spaced. */
+[data-rht-toaster] [role="status"] {
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  line-height: 1.4;
+  white-space: normal;
+}

@@ -16,7 +16,7 @@ import PoliciesListPopup from './policyslist';
 
 // ==================== CONSTANTS ====================
 const TITLES = ['Dr.', 'Prof.', 'Dr. (Prof.)'];
-const GENDERS = ['male', 'female', 'other'];
+const GENDERS = ['male', 'female'];
 const LANGUAGES = ['English', 'Hindi', 'Sanskrit', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Gujarati', 'Marathi', 'Bengali'];
 const DOSHA_OPTIONS = ['Vata', 'Pitta', 'Kapha', 'Vata-Pitta', 'Pitta-Kapha', 'Vata-Kapha'];
 const CONSULTATION_MODES = ['Video', 'Chat'];

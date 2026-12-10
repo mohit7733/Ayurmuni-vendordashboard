@@ -10,6 +10,7 @@ import {
   Clock3,
   Menu,
   X,
+  XCircle,
   Layers,
   Image,
   BookOpen,
@@ -74,12 +75,37 @@ const Sidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [itsverify, setitsverify] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState("pending");
+  const [rejectionReason, setRejectionReason] = useState("");
   const [collapsed, setCollapsed] = useState(getInitialSidebarCollapsed);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const syncVerifyStatus = () => {
+    try {
+      const profile = JSON.parse(sessionStorage.getItem("profile") || "null");
+      const status = String(profile?.approval_status || (profile?.verify ? "approved" : "pending")).toLowerCase();
+      setitsverify(Boolean(profile?.verify) || status === "approved");
+      setApprovalStatus(status);
+      setRejectionReason(profile?.rejection_reason || "");
+    } catch {
+      setitsverify(false);
+      setApprovalStatus("pending");
+      setRejectionReason("");
+    }
+  };
+
   useEffect(() => {
-    setitsverify(JSON.parse(sessionStorage.getItem("profile"))?.verify);
-  }, []);
+    syncVerifyStatus();
+    const onStorage = (event) => {
+      if (!event.key || event.key === "profile") syncVerifyStatus();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("doctor-profile-updated", syncVerifyStatus);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("doctor-profile-updated", syncVerifyStatus);
+    };
+  }, [location.pathname]);
 
   useEffect(() => {
     // Size from commit 800a03c (HEAD~1): 260px / 72px
@@ -184,14 +210,30 @@ const Sidebar = () => {
           <div className="vendor-sidebar__group">{renderMenu(GENERAL_ITEMS)}</div>
         </nav>
       ) : (
-        <div className="vendor-sidebar__pending">
+        <div className={`vendor-sidebar__pending ${approvalStatus === "rejected" || approvalStatus === "suspended" ? "vendor-sidebar__pending--blocked" : ""}`}>
           <div className="vendor-sidebar__pending-icon">
-            <Clock3 size={collapsed ? 24 : 32} />
+            {approvalStatus === "rejected" || approvalStatus === "suspended"
+              ? <XCircle size={collapsed ? 24 : 32} />
+              : <Clock3 size={collapsed ? 24 : 32} />}
           </div>
           {(!collapsed || menuOpen) && (
             <>
-              <h3>Verification Pending</h3>
-              <p>Your profile is under review.</p>
+              <h3>
+                {approvalStatus === "rejected"
+                  ? "Rejected"
+                  : approvalStatus === "suspended"
+                    ? "Suspended"
+                    : "Verification Pending"}
+              </h3>
+              <p>
+                {approvalStatus === "rejected" || approvalStatus === "suspended"
+                  ? (rejectionReason
+                    ? `Your profile was ${approvalStatus}. Reason: ${rejectionReason}`
+                    : approvalStatus === "suspended"
+                      ? "Your profile is suspended."
+                      : "Your profile was rejected by the AyurMuni verification team.")
+                  : "Your profile is under review."}
+              </p>
               <button type="button" onClick={() => goTo("/vendor/help-support")}>
                 Contact Support
               </button>

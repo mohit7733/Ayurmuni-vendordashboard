@@ -1117,13 +1117,17 @@ const INITIAL_BANK_STATE = {
 };
 
 // ==================== HELPER FUNCTIONS ====================
-const getStatusBadge = (isActive, isVerified) => {
+const getStatusBadge = (isActive, isVerified, approvalStatus) => {
+    const status = String(approvalStatus || '').toLowerCase();
+    if (status === 'rejected') return 'bg-red-100 text-red-700';
     if (isActive && isVerified) return 'bg-emerald-100 text-emerald-700';
     if (!isActive && !isVerified) return 'bg-amber-100 text-amber-700';
     return 'bg-gray-100 text-gray-700';
 };
 
-const getStatusText = (isActive, isVerified) => {
+const getStatusText = (isActive, isVerified, approvalStatus) => {
+    const status = String(approvalStatus || '').toLowerCase();
+    if (status === 'rejected') return 'Rejected';
     if (isActive && isVerified) return 'Active';
     if (!isActive && !isVerified) return 'Pending Verification';
     return 'Inactive';
@@ -1459,6 +1463,57 @@ const Modal = ({ show, onClose, title, children }) => {
     );
 };
 
+const buildProfileUpdate = (data = {}) => ({
+    title: data.title,
+    first_name: data.first_name,
+    last_name: data.last_name,
+    email: data.email,
+    secondary_number: data.secondary_number,
+    dob: data.dob,
+    gender: data.gender,
+    nationality: data.nationality,
+    languages_spoken: data.languages_spoken || [],
+    bio: data.bio,
+    address_line: data.address_line,
+    city: data.city,
+    state: data.state,
+    pincode: data.pincode,
+    country: data.country,
+    emergency_contact_name: data.emergency_contact_name,
+    emergency_contact_relation: data.emergency_contact_relation,
+    emergency_contact_phone: data.emergency_contact_phone,
+    qualification: data.qualification,
+    registration_number: data.registration_number,
+    registration_council: data.registration_council,
+    registration_year: data.registration_year,
+    experience_years: data.experience_years,
+    consultation_fee: data.consultation_fee,
+    followup_fee: data.followup_fee,
+    consultation_modes: data.consultation_modes || [],
+    average_consultation_time: data.average_consultation_time,
+    max_patients_per_day: data.max_patients_per_day,
+    primary_dosha_expertise: data.primary_dosha_expertise,
+    health_diseases: data.health_diseases || [],
+    specialized_therapies: data.specialized_therapies || [],
+    is_panchakarma_certified: data.is_panchakarma_certified,
+    ayurveda_practice_years: data.ayurveda_practice_years,
+    ayurvedic_council_id: data.ayurvedic_council_id,
+    practicing_since: data.practicing_since,
+    linkedin_url: data.linkedin_url,
+    twitter_url: data.twitter_url,
+    facebook_url: data.facebook_url,
+    instagram_url: data.instagram_url,
+    specialized_bio: String(data.specialized_bio || '')
+        .split(/\r?\n/)
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+});
+
+const isSameProfile = (current, saved) => {
+    if (!saved) return false;
+    return JSON.stringify(buildProfileUpdate(current)) === JSON.stringify(buildProfileUpdate(saved));
+};
+
 // ==================== MAIN COMPONENT ====================
 const DoctorProfile = () => {
     const navigate = useNavigate();
@@ -1493,6 +1548,7 @@ const DoctorProfile = () => {
     const [loadingdoc, setloadingdoc] = useState(false)
     const fileInputRef = useRef(null);
     const docInputRef = useRef(null);
+    const savedProfileRef = useRef(null);
 
     const [newBank, setNewBank] = useState(INITIAL_BANK_STATE);
     const [newBankErrors, setNewBankErrors] = useState({});
@@ -1655,33 +1711,45 @@ const DoctorProfile = () => {
         try {
             const response = await doctorService.getProfile();
             const profile = response?.data?.data;
-            let data = sessionStorage.getItem('profile');
-            if (profile?.approval_status === 'approved') {
-                sessionStorage.setItem('profile', JSON.stringify({ ...JSON.parse(data), verify: true }));
-            } else {
-                sessionStorage.setItem('profile', JSON.stringify({ ...JSON.parse(data), verify: false }));
+            const approvalStatus = String(profile?.approval_status || 'pending').toLowerCase();
+            let storedProfile = {};
+            try {
+                storedProfile = JSON.parse(sessionStorage.getItem('profile') || '{}') || {};
+            } catch {
+                storedProfile = {};
             }
-            const specializedBio = profile?.specialized_Bio ?? profile?.specialized_bio;
-            setDoctorData(prev => ({
-                ...prev,
-                ...profile,
-                specialized_bio: Array.isArray(specializedBio)
-                    ? specializedBio.join('\n')
-                    : specializedBio || "",
-                bank_details: profile?.bank_details && Array.isArray(profile.bank_details) ? profile.bank_details : [{
-                    account_holder_name: profile?.account_holder_name || "",
-                    account_number: profile?.account_number || "",
-                    ifsc_code: profile?.ifsc_code || "",
-                    bank_name: profile?.bank_name || "",
-                    branch_name: profile?.branch_name || "",
-                    upi_id: profile?.upi_id || "",
-                    payment_terms: profile?.payment_terms || "monthly"
-                }],
-                languages_spoken: profile?.languages_spoken || [],
-                specialized_therapies: profile?.specialized_therapies || [],
-                consultation_modes: profile?.consultation_modes || ['video', 'chat'],
-                is_active: profile?.is_active ?? true
+            sessionStorage.setItem('profile', JSON.stringify({
+                ...storedProfile,
+                verify: approvalStatus === 'approved',
+                approval_status: approvalStatus,
+                rejection_reason: profile?.reason || '',
             }));
+            window.dispatchEvent(new Event('doctor-profile-updated'));
+            const specializedBio = profile?.specialized_Bio ?? profile?.specialized_bio;
+            setDoctorData(prev => {
+                const next = {
+                    ...prev,
+                    ...profile,
+                    specialized_bio: Array.isArray(specializedBio)
+                        ? specializedBio.join('\n')
+                        : specializedBio || "",
+                    bank_details: profile?.bank_details && Array.isArray(profile.bank_details) ? profile.bank_details : [{
+                        account_holder_name: profile?.account_holder_name || "",
+                        account_number: profile?.account_number || "",
+                        ifsc_code: profile?.ifsc_code || "",
+                        bank_name: profile?.bank_name || "",
+                        branch_name: profile?.branch_name || "",
+                        upi_id: profile?.upi_id || "",
+                        payment_terms: profile?.payment_terms || "monthly"
+                    }],
+                    languages_spoken: profile?.languages_spoken || [],
+                    specialized_therapies: profile?.specialized_therapies || [],
+                    consultation_modes: profile?.consultation_modes || ['video', 'chat'],
+                    is_active: profile?.is_active ?? true
+                };
+                savedProfileRef.current = next;
+                return next;
+            });
         } catch (error) {
             toast.error('Failed to load profile data');
         } finally {
@@ -1744,6 +1812,13 @@ const DoctorProfile = () => {
     }, []);
 
     const handleSaveProfile = useCallback(async () => {
+        if (isSameProfile(doctorData, savedProfileRef.current)) {
+            setIsEditing(false);
+            setValidationErrors({});
+            toast.success('No changes to save');
+            return;
+        }
+
         // Validate all fields before saving
         const errors = validateAllFields();
         if (Object.keys(errors).length > 0) {
@@ -1761,32 +1836,20 @@ const DoctorProfile = () => {
 
         setIsSaving(true);
         try {
-            const updateData = {
-                title: doctorData.title, first_name: doctorData.first_name, last_name: doctorData.last_name,
-                email: doctorData.email, secondary_number: doctorData.secondary_number, dob: doctorData.dob,
-                gender: doctorData.gender, nationality: doctorData.nationality, languages_spoken: doctorData.languages_spoken,
-                bio: doctorData.bio, address_line: doctorData.address_line, city: doctorData.city, state: doctorData.state,
-                pincode: doctorData.pincode, country: doctorData.country, emergency_contact_name: doctorData.emergency_contact_name,
-                emergency_contact_relation: doctorData.emergency_contact_relation, emergency_contact_phone: doctorData.emergency_contact_phone,
-                qualification: doctorData.qualification, registration_number: doctorData.registration_number,
-                registration_council: doctorData.registration_council, registration_year: doctorData.registration_year,
-                experience_years: doctorData.experience_years, consultation_fee: doctorData.consultation_fee,
-                followup_fee: doctorData.followup_fee, consultation_modes: doctorData.consultation_modes,
-                average_consultation_time: doctorData.average_consultation_time, max_patients_per_day: doctorData.max_patients_per_day,
-                primary_dosha_expertise: doctorData.primary_dosha_expertise, health_diseases: doctorData.health_diseases, specialized_therapies: doctorData.specialized_therapies,
-                is_panchakarma_certified: doctorData.is_panchakarma_certified, ayurveda_practice_years: doctorData.ayurveda_practice_years,
-                ayurvedic_council_id: doctorData.ayurvedic_council_id, practicing_since: doctorData.practicing_since,
-                linkedin_url: doctorData.linkedin_url, twitter_url: doctorData.twitter_url, facebook_url: doctorData.facebook_url,
-                instagram_url: doctorData.instagram_url,
-                specialized_bio: doctorData.specialized_bio
-                    .split(/\r?\n/)
-                    .filter(entry => entry.trim()),
-            };
+            const updateData = buildProfileUpdate(doctorData);
             await doctorService.updateProfile(updateData);
             toast.success('Profile updated successfully!');
-            let data = sessionStorage.getItem('profile');
-            sessionStorage.setItem('profile', JSON.stringify({ ...JSON.parse(data), first_name: doctorData.first_name, last_name: doctorData.last_name }));
-            // window.location.reload()
+            savedProfileRef.current = doctorData;
+            setIsEditing(false);
+            const storedProfile = sessionStorage.getItem('profile');
+            if (storedProfile) {
+                sessionStorage.setItem('profile', JSON.stringify({
+                    ...JSON.parse(storedProfile),
+                    first_name: doctorData.first_name,
+                    last_name: doctorData.last_name,
+                }));
+                window.dispatchEvent(new Event('doctor-profile-updated'));
+            }
         } catch (error) {
             toast.error(error.response?.data?.message || 'Failed to update profile');
         } finally {
@@ -1977,8 +2040,22 @@ const DoctorProfile = () => {
     }, [navigate]);
 
     // ==================== MEMOIZED VALUES ====================
-    const statusBadge = useMemo(() => getStatusBadge(doctorData.is_active, doctorData.is_verified), [doctorData.is_active, doctorData.is_verified]);
-    const statusText = useMemo(() => getStatusText(doctorData.is_active, doctorData.is_verified), [doctorData.is_active, doctorData.is_verified]);
+    const statusBadge = useMemo(
+        () => getStatusBadge(doctorData.is_active, doctorData.is_verified, doctorData.approval_status),
+        [doctorData.is_active, doctorData.is_verified, doctorData.approval_status]
+    );
+    const statusText = useMemo(
+        () => getStatusText(doctorData.is_active, doctorData.is_verified, doctorData.approval_status),
+        [doctorData.is_active, doctorData.is_verified, doctorData.approval_status]
+    );
+    const isRejected = String(doctorData.approval_status || '').toLowerCase() === 'rejected';
+    let storedVerify = false;
+    try {
+        storedVerify = Boolean(JSON.parse(sessionStorage.getItem('profile') || 'null')?.verify);
+    } catch {
+        storedVerify = false;
+    }
+    const canEditProfile = storedVerify || isRejected;
 
     if (isLoading) return <LoadingSpinner />;
 
@@ -2065,6 +2142,13 @@ const DoctorProfile = () => {
                                         </h2>
                                         <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusBadge}`}>{statusText}</span>
                                     </div>
+                                    {isRejected && (
+                                        <p className="mt-2 text-sm text-red-600">
+                                            {doctorData.reason
+                                                ? `Your profile was rejected. Reason: ${doctorData.reason}`
+                                                : 'Your profile was rejected by the AyurMuni verification team.'}
+                                        </p>
+                                    )}
                                     <div className="flex items-center gap-4 mt-2 text-gray-500 flex-wrap">
                                         <InfoRow icon={Stethoscope} value={doctorData.qualification || 'Ayurvedic Doctor'} />
                                         <InfoRow icon={Award} value={`${doctorData.experience_years}+ Years Experience`} />
@@ -2072,7 +2156,7 @@ const DoctorProfile = () => {
                                     </div>
                                 </div>
                                 {
-                                    JSON.parse(sessionStorage.getItem('profile'))?.verify &&
+                                    canEditProfile &&
                                     <div className="flex flex-wrap gap-3">
                                         {!isEditing ? (
                                             <button onClick={() => {
@@ -2084,9 +2168,11 @@ const DoctorProfile = () => {
                                         ) : (
                                             <>
                                                 <button onClick={() => {
-                                                    setIsEditing(false)
-                                                    fetchDoctorProfile()
-                                                    setValidationErrors({})
+                                                    if (savedProfileRef.current) {
+                                                        setDoctorData(savedProfileRef.current);
+                                                    }
+                                                    setIsEditing(false);
+                                                    setValidationErrors({});
                                                 }} className="flex items-center px-5 py-2.5 border border-gray-300 text-gray-700 rounded-xl hover:bg-gray-50 transition-all">
                                                     <X size={18} /><span>Cancel</span>
                                                 </button>

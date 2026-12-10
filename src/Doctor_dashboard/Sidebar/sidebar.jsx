@@ -13,7 +13,7 @@ import {
   Message,
   Bowlrice,
 } from "./Icons";
-import { Clock3, ListChecks, Menu, X } from "lucide-react";
+import { Clock3, ListChecks, Menu, X, XCircle } from "lucide-react";
 
 const AVAILABILITY_ICON = Appointment;
 
@@ -21,6 +21,8 @@ const DoctorSidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [itsverify, setitsverify] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState("pending");
+  const [rejectionReason, setRejectionReason] = useState("");
   const [collapsed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const isdietitian = sessionStorage.getItem("profile") ? JSON.parse(sessionStorage.getItem("profile")).is_dietitian : false;
@@ -57,19 +59,28 @@ const DoctorSidebar = () => {
   const syncVerifyStatus = () => {
     try {
       const profile = JSON.parse(sessionStorage.getItem("profile") || "null");
-      setitsverify(Boolean(profile?.verify));
+      const status = String(profile?.approval_status || (profile?.verify ? "approved" : "pending")).toLowerCase();
+      setitsverify(Boolean(profile?.verify) || status === "approved");
+      setApprovalStatus(status);
+      setRejectionReason(profile?.rejection_reason || "");
     } catch {
       setitsverify(false);
+      setApprovalStatus("pending");
+      setRejectionReason("");
     }
   };
 
   useEffect(() => {
     syncVerifyStatus();
     const onStorage = (e) => {
-      if (e.key === "profile") syncVerifyStatus();
+      if (!e.key || e.key === "profile") syncVerifyStatus();
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener("doctor-profile-updated", syncVerifyStatus);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("doctor-profile-updated", syncVerifyStatus);
+    };
   }, [location.pathname]);
 
   useEffect(() => {
@@ -147,6 +158,43 @@ const DoctorSidebar = () => {
             {renderMenu(menuItems)}
             <p className="menu-title">GENERAL</p>
             {renderMenu(generalItems)}
+          </div>
+        ) : approvalStatus === "rejected" ? (
+          <div className="mt-8 rounded-3xl border border-red-200 m-2 bg-gradient-to-br from-red-50 via-white to-rose-50 p-2 shadow-sm">
+            <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-red-100 text-red-600 shadow-inner">
+              <XCircle size={38} />
+            </div>
+
+            {!collapsed && (
+              <>
+                <div className="text-center">
+                  <h3 className="text-xl font-bold text-gray-800">Rejected</h3>
+                  <p className="mt-2 text-sm leading-6 text-gray-500">
+                    {rejectionReason
+                      ? `Your profile was rejected. Reason: ${rejectionReason}`
+                      : "Your profile was rejected by the AyurMuni verification team."}
+                  </p>
+                </div>
+
+                <div className="mt-5 space-y-3">
+                  <div className="flex items-center gap-3 rounded-xl bg-white px-4 py-3 shadow-sm">
+                    <div className="h-2 w-2 rounded-full bg-red-500" />
+                    <p className="text-sm text-gray-600">Verification was rejected</p>
+                  </div>
+                </div>
+
+                <button
+                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D614E] px-4 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-[#094c3d] hover:shadow-lg"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/doctor/help-support");
+                  }}
+                  title="Contact Support"
+                >
+                  Contact Support
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="mt-8 rounded-3xl border border-amber-200 m-2 bg-gradient-to-br from-amber-50 via-white to-orange-50 p-2 shadow-sm">

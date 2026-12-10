@@ -67,10 +67,15 @@ const Header = () => {
     });
 
     useEffect(() => {
-        const userdata = JSON.parse(sessionStorage.getItem("profile") || "null");
-        setUser(userdata || {});
-        setPoliciesOpen(userdata?.policies_accepted === false);
+        const syncUser = () => {
+            const userdata = JSON.parse(sessionStorage.getItem("profile") || "null");
+            setUser(userdata || {});
+            setPoliciesOpen(userdata?.policies_accepted === false);
+        };
+        syncUser();
         fetchNotifications();
+        window.addEventListener("doctor-profile-updated", syncUser);
+        return () => window.removeEventListener("doctor-profile-updated", syncUser);
     }, []);
 
 

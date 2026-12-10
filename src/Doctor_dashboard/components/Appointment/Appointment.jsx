@@ -1016,7 +1016,7 @@ const AppointmentsPage = () => {
                                             const minutesUntilAppointment =
                                                 (appointmentDateTime.getTime() - now.getTime()) / (1000 * 60);
 
-                                            const canTakeAction = minutesUntilAppointment > 30;
+                                            const canTakeAction = minutesUntilAppointment > 0;
                                             return (
                                                 <tr key={appointment.id} className="hover:bg-gray-50 transition-colors">
                                                     <td className="px-6 py-4">
@@ -1161,15 +1161,14 @@ const AppointmentsPage = () => {
                                                         {appointment.status === "confirmed" && getCallStatus(appointment) === "ended" && (
                                                             <div className="mt-2 flex items-center gap-2">
                                                                 <span className="inline-flex items-center px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded-full">
-                                                                    Call Ended
+                                                                    Prescription Not Filled
                                                                 </span>
                                                                 <Link
                                                                     to={`appointment/${appointment.id}`}
-                                                                    className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors"
                                                                     title="View Details"
-                                                                    className="px-3 py-1 text-xs rounded-md bg-green-600 text-white hover:bg-green-700"
+                                                                    className="px-3 py-1 text-xs rounded-md bg-green-600 text-white hover:bg-green-700 hover:text-white"
                                                                 >
-                                                                    Fill Prescription
+                                                                    Fill Prescription Now
                                                                 </Link>
                                                             </div>
                                                         )}
@@ -1184,7 +1183,9 @@ const AppointmentsPage = () => {
                                                                 <Eye size={16} className="text-gray-500" />
                                                             </Link>
 
-                                                            {canTakeAction && appointment?.status === 'confirmed' && (
+                                                            {
+                                                            canTakeAction &&
+                                                             appointment?.status === 'confirmed' && (
                                                                 <>
                                                                     <button
                                                                         onClick={() => {

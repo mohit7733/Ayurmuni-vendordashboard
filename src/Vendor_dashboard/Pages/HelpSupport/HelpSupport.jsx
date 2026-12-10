@@ -1,30 +1,45 @@
 import React from "react";
-import { Mail, Phone, MessageCircle, BookOpen, Clock } from "lucide-react";
+import { Mail, Phone, BookOpen, Clock } from "lucide-react";
 import DashboardPageShell from "../../components/shared/DashboardPageShell";
 
 const faqs = [
     {
         q: "How long does vendor verification take?",
-        a: "Verification typically completes within 12–24 hours after you submit your profile and documents.",
+        a: "After you submit your business profile and documents, review usually takes 12–24 hours. A rejected profile shows Rejected, and a suspended profile shows Suspended. Edit Profile stays available so you can correct the details.",
     },
     {
         q: "Why is my product variant pending approval?",
-        a: "All new variants go through admin review. You will receive a notification when approval status changes.",
+        a: "New and updated variants stay pending until an AyurMuni admin approves them. You can track the status on the product, and a notification is sent when it changes.",
     },
     {
-        q: "How do I update stock quantities?",
-        a: "Use Stock Management to update quantities, or set quantity when creating/editing product variants.",
+        q: "How do I update stock?",
+        a: "Open Stock Management to change quantities for approved variants. You can also set quantity while creating or editing a product variant.",
     },
     {
-        q: "Can I manage customer orders from this dashboard?",
-        a: "Vendor order management is not available yet. Order APIs are currently customer-facing only.",
+        q: "How do I see orders and customers?",
+        a: "Open Orders to see line items, payment, and status. Switch to Customers on the same page to see people who bought from you.",
+    },
+    {
+        q: "Where are ratings, and what is still closed?",
+        a: "Ratings shows product reviews. Finance and Coupons are marked Soon and are not open on this portal yet.",
     },
 ];
 
-const CONTACT_CARDS = [
-    { icon: Mail, title: "Email Support", value: "support@ayurmuni.com", meta: "Response within 24 hours", iconBg: "bg-emerald-50", iconColor: "text-[#0D614E]" },
-    { icon: Phone, title: "Phone Support", value: "+91 70423 76400", meta: "Mon–Sat, 9 AM – 6 PM IST", iconBg: "bg-blue-50", iconColor: "text-blue-600" },
-    { icon: MessageCircle, title: "Vendor Desk", value: "Chat with our vendor success team", meta: "Available for verified vendors", iconBg: "bg-purple-50", iconColor: "text-purple-600" },
+const CONTACT = [
+    {
+        icon: Mail,
+        title: "Email",
+        value: "support@ayurmuni.in",
+        href: "mailto:support@ayurmuni.in",
+        meta: "Write to the AyurMuni support team",
+    },
+    {
+        icon: Phone,
+        title: "Phone",
+        value: "+91 70423 76400",
+        href: "tel:+917042376400",
+        meta: "Mon–Sat, 9 AM – 6 PM IST",
+    },
 ];
 
 export default function VendorHelpSupport() {
@@ -32,18 +47,22 @@ export default function VendorHelpSupport() {
         <DashboardPageShell
             title="Help &"
             accent="Support"
-            subtitle="Get assistance with onboarding, products, inventory, and account verification."
+            subtitle="Help for verification, products, stock, and orders on the vendor portal."
         >
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                {CONTACT_CARDS.map(({ icon: Icon, title, value, meta, iconBg, iconColor }) => (
-                    <div key={title} className="bg-white rounded-xl p-6 shadow-sm border border-gray-100 hover:shadow-md transition-shadow">
-                        <div className={`w-10 h-10 rounded-lg ${iconBg} flex items-center justify-center mb-4`}>
-                            <Icon size={20} className={iconColor} />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                {CONTACT.map(({ icon: Icon, title, value, href, meta }) => (
+                    <a
+                        key={title}
+                        href={href}
+                        className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 hover:shadow-md transition-shadow"
+                    >
+                        <div className="w-10 h-10 rounded-lg bg-emerald-50 flex items-center justify-center mb-3">
+                            <Icon size={20} className="text-[#0D614E]" />
                         </div>
-                        <h3 className="text-lg font-semibold text-gray-800">{title}</h3>
-                        <p className="text-sm text-gray-700 mt-1">{value}</p>
+                        <h3 className="text-base font-semibold text-gray-800">{title}</h3>
+                        <p className="text-sm text-[#0D614E] mt-1">{value}</p>
                         <span className="text-xs text-gray-500 mt-2 block">{meta}</span>
-                    </div>
+                    </a>
                 ))}
             </div>
 
@@ -55,11 +74,11 @@ export default function VendorHelpSupport() {
                 <div className="space-y-3">
                     {faqs.map((item) => (
                         <details key={item.q} className="group rounded-lg border border-gray-100 px-4 py-3 open:bg-gray-50">
-                            <summary className="cursor-pointer text-sm font-medium text-gray-800 list-none flex justify-between items-center">
+                            <summary className="cursor-pointer text-sm font-medium text-gray-800 list-none flex justify-between items-center gap-3">
                                 {item.q}
                                 <span className="text-gray-400 group-open:rotate-180 transition-transform">▾</span>
                             </summary>
-                            <p className="mt-2 text-sm text-gray-500 leading-relaxed">{item.a}</p>
+                            <p className="mt-2 text-sm text-gray-600 leading-relaxed">{item.a}</p>
                         </details>
                     ))}
                 </div>
@@ -68,8 +87,7 @@ export default function VendorHelpSupport() {
             <div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 <Clock size={16} className="mt-0.5 flex-shrink-0" />
                 <p>
-                    For urgent verification issues, keep your profile and documents up to date under Profile.
-                    You can track approval updates in Notifications.
+                    If verification is pending, rejected, or suspended, keep your profile and documents updated, then contact support with your registered mobile number.
                 </p>
             </div>
         </DashboardPageShell>

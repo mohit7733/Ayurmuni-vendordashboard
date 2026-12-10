@@ -932,7 +932,7 @@ const FinanceDashboard = () => {
                             {/* Footer */}
                             <div className="text-center pt-6 border-t border-gray-200">
                                 <p className="text-sm text-gray-500">Thank you for choosing AyurMuni</p>
-                                <p className="text-xs text-gray-400 mt-1">For any queries, please contact support@ayurmuni.com</p>
+                                <p className="text-xs text-gray-400 mt-1">For any queries, please contact support@ayurmuni.in</p>
                             </div>
                         </div>
                         <div className="sticky bottom-0 bg-white border-t border-gray-200 p-6 flex justify-end space-x-3">

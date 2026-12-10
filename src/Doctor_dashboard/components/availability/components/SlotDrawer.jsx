@@ -13,6 +13,10 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
     const [recurringEndDate, setRecurringEndDate] = useState('');
     const [editingSlotId, setEditingSlotId] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [rangeStart, setRangeStart] = useState('');
+    const [rangeEnd, setRangeEnd] = useState('');
+
+    const consultationMinutes = Math.max(Number(adminamount?.duration_minutes) || 30, 30);
 
     useEffect(() => {
         if (isOpen) {
@@ -54,6 +58,155 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
             }
         }
     }, [editingSlot, isOpen, selectedDate, baseamount, adminamount]);
+
+    useEffect(() => {
+        if (isOpen) {
+            setRangeStart('');
+            setRangeEnd('');
+        }
+    }, [isOpen, selectedDate]);
+
+    const slotFee = adminamount?.global_fee && adminamount.global_fee > 0 ? adminamount.global_fee : "499";
+
+    const generateSlotsFromRange = () => {
+        if (!rangeStart || !rangeEnd) {
+            toast.error('Please select a start time and an end time');
+            return;
+        }
+
+        const startMin = timeToMinutes(rangeStart);
+        const endMin = timeToMinutes(rangeEnd);
+
+        if (Number.isNaN(startMin) || Number.isNaN(endMin) || endMin <= startMin) {
+            toast.error('End time must be after start time');
+            return;
+        }
+
+        if (endMin - startMin < consultationMinutes) {
+            toast.error(`The time range must be at least ${consultationMinutes} minutes`);
+            return;
+        }
+
+        const now = new Date();
+        const selectedIsToday = isToday(selectedDate);
+        const generated = [];
+        let skippedPast = 0;
+        let skippedOverlap = 0;
+        let cursor = startMin;
+
+        while (cursor + consultationMinutes <= endMin) {
+            const start = minutesToTime(cursor);
+            const end = minutesToTime(cursor + consultationMinutes);
+
+            if (selectedIsToday) {
+                const [hours, minutes] = start.split(':').map(Number);
+                const slotDateTime = new Date(selectedDate);
+                slotDateTime.setHours(hours, minutes, 0, 0);
+                if (slotDateTime <= now) {
+                    skippedPast += 1;
+                    cursor += consultationMinutes;
+                    continue;
+                }
+            }
+
+            const overlaps = slots.some((existing) => {
+                const existingStart = timeToMinutes(String(existing.start_time || '').slice(0, 5));
+                const existingEnd = timeToMinutes(String(existing.end_time || '').slice(0, 5));
+                if (Number.isNaN(existingStart) || Number.isNaN(existingEnd)) return false;
+                const slotStart = timeToMinutes(start);
+                const slotEnd = timeToMinutes(end);
+                return slotStart < existingEnd && slotEnd > existingStart;
+            });
+
+            if (overlaps) {
+                skippedOverlap += 1;
+            } else {
+                generated.push({
+                    id: `${Date.now()}-${cursor}-${Math.random()}`,
+                    start_time: start,
+                    end_time: end,
+                    max_patients: 5,
+                    consultation_type: 'video',
+                    break_between_slots: 0,
+                    is_active: true,
+                    amount: slotFee,
+                    is_new: true,
+                    is_modified: false,
+                });
+            }
+
+            cursor += consultationMinutes;
+        }
+
+        if (generated.length === 0) {
+            if (skippedPast > 0 && skippedOverlap === 0) {
+                toast.error('Those times are already in the past. Choose a later start time.');
+            } else {
+                toast.error('No new slots could be created for this time range');
+            }
+            return;
+        }
+
+        const kept = slots.filter((slot) => slot.start_time || slot.end_time || !slot.is_new);
+        const merged = [...kept, ...generated].sort((a, b) =>
+            (a.start_time || '').localeCompare(b.start_time || '')
+        );
+
+        setSlots(merged);
+        setEditingSlotId(null);
+
+        const skippedNote = [
+            skippedPast > 0 ? `${skippedPast} past` : '',
+            skippedOverlap > 0 ? `${skippedOverlap} overlapping` : '',
+        ].filter(Boolean).join(' and ');
+
+        toast.success(
+            skippedNote
+                ? `${generated.length} slot(s) added. Skipped ${skippedNote} slot(s). Save to publish.`
+                : `${generated.length} slot(s) added. Save to publish them.`
+        );
+    };
+
+    const rangePreview = (() => {
+        const startMin = timeToMinutes(rangeStart);
+        const endMin = timeToMinutes(rangeEnd);
+        if (!rangeStart || !rangeEnd || Number.isNaN(startMin) || Number.isNaN(endMin) || endMin <= startMin) {
+            return null;
+        }
+
+        const now = new Date();
+        const selectedIsToday = isToday(selectedDate);
+        let count = 0;
+        let cursor = startMin;
+
+        while (cursor + consultationMinutes <= endMin) {
+            const start = minutesToTime(cursor);
+            const end = minutesToTime(cursor + consultationMinutes);
+            cursor += consultationMinutes;
+
+            if (selectedIsToday) {
+                const [hours, minutes] = start.split(':').map(Number);
+                const slotDateTime = new Date(selectedDate);
+                slotDateTime.setHours(hours, minutes, 0, 0);
+                if (slotDateTime <= now) continue;
+            }
+
+            const overlaps = slots.some((existing) => {
+                const existingStart = timeToMinutes(String(existing.start_time || '').slice(0, 5));
+                const existingEnd = timeToMinutes(String(existing.end_time || '').slice(0, 5));
+                if (Number.isNaN(existingStart) || Number.isNaN(existingEnd)) return false;
+                return timeToMinutes(start) < existingEnd && timeToMinutes(end) > existingStart;
+            });
+
+            if (!overlaps) count += 1;
+        }
+
+        return {
+            count,
+            leftover: (endMin - startMin) % consultationMinutes,
+            tooShort: endMin - startMin < consultationMinutes,
+        };
+    })();
 
     const addNewSlot = () => {
         const newSlot = {
@@ -248,7 +401,9 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
     const closemodel = () => {
         onClose();
         setSlots([]);
-        setEditingSlotId(null)
+        setEditingSlotId(null);
+        setRangeStart('');
+        setRangeEnd('');
         window.deletedSlots = [];
     };
 
@@ -373,6 +528,60 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                         </div>
                     ) : (
                         <>
+                            <div className="mb-6 rounded-xl border border-[#0D614E]/20 bg-[#0D614E]/5 p-4">
+                                <p className="text-sm font-semibold text-gray-800">Auto create slots</p>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    Select a start and end time. Slots of {consultationMinutes} minutes are created across that range,
+                                    for example 9:00 AM–9:30 AM, 9:30 AM–10:00 AM, and so on until the end time.
+                                </p>
+                                <div className="grid grid-cols-2 gap-3 mt-3">
+                                    <div>
+                                        <label className="block text-xs font-medium text-gray-600 mb-1">Start time</label>
+                                        <input
+                                            type="time"
+                                            value={rangeStart}
+                                            onKeyDown={(e) => e.preventDefault()}
+                                            onPaste={(e) => e.preventDefault()}
+                                            onChange={(e) => setRangeStart(e.target.value)}
+                                            className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 bg-white"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-medium text-gray-600 mb-1">End time</label>
+                                        <input
+                                            type="time"
+                                            value={rangeEnd}
+                                            min={rangeStart || undefined}
+                                            onKeyDown={(e) => e.preventDefault()}
+                                            onPaste={(e) => e.preventDefault()}
+                                            onChange={(e) => setRangeEnd(e.target.value)}
+                                            className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 bg-white"
+                                        />
+                                    </div>
+                                </div>
+                                {rangePreview && (
+                                    <p className="text-xs text-[#0D614E] mt-2">
+                                        {rangePreview.tooShort
+                                            ? `This range is shorter than ${consultationMinutes} minutes.`
+                                            : rangePreview.count > 0
+                                                ? `${rangePreview.count} slot(s) of ${consultationMinutes} min from ${formatTimeLabel(rangeStart)} to ${formatTimeLabel(rangeEnd)}.`
+                                                : 'No new slots fit in this range. Those times are already past or already have slots.'}
+                                        {rangePreview.leftover > 0 && rangePreview.count > 0
+                                            ? ` The last ${rangePreview.leftover} min is shorter than one slot, so it is left out.`
+                                            : ''}
+                                    </p>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={generateSlotsFromRange}
+                                    disabled={isLoading || !rangePreview || rangePreview.count === 0}
+                                    className="mt-3 w-full py-2.5 bg-[#0D614E] text-white text-sm font-medium rounded-lg hover:bg-[#0D614E]/90 transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    <Plus className="w-4 h-4" />
+                                    Create {rangePreview?.count > 0 ? rangePreview.count : ''} slot(s)
+                                </button>
+                            </div>
+
                             <div className="space-y-3 mb-6">
                                 {slots.map((slot, index) => (
                                     <SlotEditorCard
@@ -783,6 +992,27 @@ const SlotEditorCard = ({ slot, index, selectedDate, isEditing, onEdit, onSave, 
             )}
         </div>
     );
+};
+
+const timeToMinutes = (time) => {
+    if (!time || !String(time).includes(':')) return NaN;
+    const [hours, mins] = time.split(':').map(Number);
+    if (Number.isNaN(hours) || Number.isNaN(mins)) return NaN;
+    return hours * 60 + mins;
+};
+
+const minutesToTime = (totalMinutes) => {
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+};
+
+const formatTimeLabel = (time) => {
+    const total = timeToMinutes(time);
+    if (Number.isNaN(total)) return time || '';
+    const date = new Date();
+    date.setHours(Math.floor(total / 60), total % 60, 0, 0);
+    return format(date, 'h:mm a');
 };
 
 const addMinutesToTime = (time, minutes) => {

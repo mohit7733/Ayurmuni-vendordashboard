@@ -224,6 +224,16 @@
   background: var(--ds-brand-hover, #094c3d);
 }
 
+.vendor-sidebar__pending--blocked {
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fef2f2, #fff);
+}
+
+.vendor-sidebar__pending--blocked .vendor-sidebar__pending-icon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
 /* Legacy doctor sidebar fallback */
 .sidebar {
   max-width: 250px;

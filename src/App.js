@@ -126,7 +126,31 @@ function App() {
 
   return (
     <>
-      <Toaster position="top-right" />
+      <Toaster
+        position="top-right"
+        gutter={12}
+        containerStyle={{ top: 16, right: 16 }}
+        toastOptions={{
+          style: {
+            padding: "14px 16px",
+            gap: "12px",
+            borderRadius: "12px",
+            background: "#ffffff",
+            color: "#1f2937",
+            fontSize: "14px",
+            fontWeight: 500,
+            lineHeight: 1.4,
+            maxWidth: "380px",
+            boxShadow: "0 10px 30px rgba(15, 23, 42, 0.12)",
+          },
+          success: {
+            iconTheme: {
+              primary: "#0D614E",
+              secondary: "#ffffff",
+            },
+          },
+        }}
+      />
       {
         videodetails?.showCall && videodetails?.appointment && videodetails?.patient && (
           <FloatingVideoWindow

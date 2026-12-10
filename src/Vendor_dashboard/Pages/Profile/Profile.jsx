@@ -267,16 +267,19 @@ const formatDate = (dateStr) => {
 };
 
 const getStatusBadge = (status) => {
-    if (status === 'approved') return 'bg-emerald-100 text-emerald-700';
-    if (status === 'pending') return 'bg-amber-100 text-amber-700';
-    if (status === 'rejected') return 'bg-red-100 text-red-700';
+    const value = String(status || '').toLowerCase();
+    if (value === 'approved') return 'bg-emerald-100 text-emerald-700';
+    if (value === 'pending') return 'bg-amber-100 text-amber-700';
+    if (value === 'rejected' || value === 'suspended') return 'bg-red-100 text-red-700';
     return 'bg-gray-100 text-gray-700';
 };
 
 const getStatusText = (status) => {
-    if (status === 'approved') return 'Approved Vendor';
-    if (status === 'pending') return 'Pending Verification';
-    if (status === 'rejected') return 'Application Rejected';
+    const value = String(status || '').toLowerCase();
+    if (value === 'approved') return 'Approved Vendor';
+    if (value === 'pending') return 'Pending Verification';
+    if (value === 'rejected') return 'Rejected';
+    if (value === 'suspended') return 'Suspended';
     return 'Unknown Status';
 };
 
@@ -315,17 +318,32 @@ const VendorProfile = () => {
 
             if (response?.data?.success && response?.data?.data) {
                 const apiData = response.data.data;
-                if (apiData.vendor?.approval_status === 'approved') {
-                    let data = sessionStorage.getItem('profile');
-                    sessionStorage.setItem('profile', JSON.stringify({ ...JSON.parse(data), verify: true })); // Store the entire profile data in sessionStorage
+                const vendor = apiData.vendor || {};
+                const approvalStatus = String(vendor.approval_status || 'pending').toLowerCase();
+                const rejectionReason = vendor.reason || apiData.reason || '';
+                let storedProfile = {};
+                try {
+                    storedProfile = JSON.parse(sessionStorage.getItem('profile') || '{}') || {};
+                } catch {
+                    storedProfile = {};
                 }
+                sessionStorage.setItem('profile', JSON.stringify({
+                    ...storedProfile,
+                    verify: approvalStatus === 'approved',
+                    approval_status: approvalStatus,
+                    account_status: String(vendor.status || '').toLowerCase(),
+                    rejection_reason: rejectionReason,
+                }));
+                window.dispatchEvent(new Event('doctor-profile-updated'));
                 setVendorData(prev => ({
                     ...prev,
-                    id: apiData.vendor?.id || "",
-                    vendorId: apiData.vendor?.id?.slice(0, 8)?.toUpperCase(),
-                    approval_status: apiData.vendor?.approval_status || "pending",
-                    is_verified: apiData.vendor?.is_verified || false,
-                    is_active: apiData.vendor?.is_active || false,
+                    id: vendor.id || "",
+                    vendorId: vendor.id?.slice(0, 8)?.toUpperCase(),
+                    approval_status: approvalStatus,
+                    status: vendor.status || prev.status,
+                    reason: rejectionReason,
+                    is_verified: vendor.is_verified || false,
+                    is_active: vendor.is_active || false,
                     joinedDate: apiData.agreement?.date || new Date().toISOString().split('T')[0],
                     business_name: apiData.vendor?.business_name || "",
                     legal_name: apiData.vendor?.legal_name || "",
@@ -608,6 +626,8 @@ const VendorProfile = () => {
     // ==================== MEMOIZED VALUES ====================
     const statusBadge = useMemo(() => getStatusBadge(vendorData.approval_status), [vendorData.approval_status]);
     const statusText = useMemo(() => getStatusText(vendorData.approval_status), [vendorData.approval_status]);
+    const approvalStatus = String(vendorData.approval_status || '').toLowerCase();
+    const isBlocked = approvalStatus === 'rejected' || approvalStatus === 'suspended';
 
     if (isLoading) return <LoadingSpinner />;
 
@@ -650,6 +670,15 @@ const VendorProfile = () => {
                                     <h2 className="text-2xl font-bold text-gray-800">{vendorData.business_name || "Your Business"}</h2>
                                     <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusBadge}`}>{statusText}</span>
                                 </div>
+                                {isBlocked && (
+                                    <p className="mt-2 text-sm text-red-600">
+                                        {vendorData.reason
+                                            ? `Your profile was ${approvalStatus}. Reason: ${vendorData.reason}`
+                                            : approvalStatus === 'suspended'
+                                                ? 'Your profile is suspended.'
+                                                : 'Your profile was rejected by the AyurMuni verification team.'}
+                                    </p>
+                                )}
                                 <div className="flex items-center gap-4 mt-2 text-gray-500 flex-wrap">
                                     <div className="flex items-center gap-1.5">
                                         <Building size={15} className="text-[#0D614E]" />
