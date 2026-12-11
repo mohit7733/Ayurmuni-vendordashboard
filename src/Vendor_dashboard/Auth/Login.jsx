@@ -1,10 +1,10 @@
 // pages/Auth/AuthPage.jsx
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import banner from "../../Assests/banner/login_banner.png";
 import logo from "../../Assests/logo/short_logo.svg";
 import { authService } from "../../services/authService";
+import { consumePostLoginPath } from "../../services/authSession";
 import "./login.css";
 import { AlertTriangle } from "lucide-react";
 
@@ -617,7 +617,6 @@ const FormCard = ({
 // Main Auth Page Component
 // ==============================
 export default function AuthPage() {
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("login");
   const [showBannerHint, setShowBannerHint] = useState(true);
   const [showOtp, setShowOtp] = useState(false);
@@ -785,23 +784,17 @@ export default function AuthPage() {
             data?.profile?.email.trim() !== "") || (data?.profile?.business_email &&
               data?.profile?.business_email.trim() !== "");
 
-        const redirectPath = hasCompletedProfile
-          ? userRole === "doctor"
-            ? "/doctor/dashboard"
-            : "/vendor/dashboard"
-          : userRole === "doctor"
-            ? "/doctor/onboarding"
-            : "/vendor/onboarding";
+        const redirectPath = activeTab === "register"
+          ? (userRole === "doctor" ? "/doctor/onboarding" : "/vendor/onboarding")
+          : consumePostLoginPath(userRole, Boolean(hasCompletedProfile));
+
+        if (activeTab === "register") {
+          sessionStorage.removeItem("redirectAfterLogin");
+        }
 
         // Wait for storage update
         setTimeout(() => {
-          if (activeTab === "register") {
-            window.location.replace((userRole === "doctor"
-              ? "/doctor/onboarding"
-              : "/vendor/onboarding"))
-          } else {
-            window.location.replace(redirectPath)
-          }
+          window.location.replace(redirectPath);
         }, 1000);
 
       } else {
@@ -871,15 +864,22 @@ export default function AuthPage() {
     return () => clearTimeout(timer);
   }, [activeTab]);
 
-  // Check for existing session
+  // Already logged in (including a session shared from another tab)
   useEffect(() => {
     const token = sessionStorage.getItem("accessToken");
     const role = sessionStorage.getItem("role");
-    if (token && role) {
-      const path = role === "doctor" ? "/doctor/dashboard" : "/vendor/dashboard";
-      navigate(path);
+    if (!token || !role) return;
+
+    let hasCompletedProfile = false;
+    try {
+      const profile = JSON.parse(sessionStorage.getItem("profile") || "null");
+      hasCompletedProfile = Boolean(profile?.email && String(profile.email).trim());
+    } catch {
+      hasCompletedProfile = false;
     }
-  }, [navigate]);
+
+    window.location.replace(consumePostLoginPath(role, hasCompletedProfile));
+  }, []);
 
   const isLoginActive = activeTab === "login";
   const isLoading = sendOtpLoading || verifyOtpLoading || resendOtpLoading;

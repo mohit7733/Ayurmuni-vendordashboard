@@ -1,5 +1,6 @@
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { rememberReturnPath } from "../../services/authSession";
 
 const ProtectedRoute = ({
   children,
@@ -39,23 +40,16 @@ const ProtectedRoute = ({
 
   // Not logged in
   if (!isAuthenticated) {
-    sessionStorage.setItem(
-      "redirectAfterLogin",
-      location.pathname + location.search
-    );
-
+    rememberReturnPath(location.pathname, location.search);
     return <Navigate to={redirectTo} replace />;
   }
 
   // Token expired
   if (!isTokenValid()) {
+    const returnPath = location.pathname;
+    const returnSearch = location.search;
     sessionStorage.clear();
-
-    sessionStorage.setItem(
-      "redirectAfterLogin",
-      location.pathname + location.search
-    );
-
+    rememberReturnPath(returnPath, returnSearch);
     return <Navigate to={redirectTo} replace />;
   }
 

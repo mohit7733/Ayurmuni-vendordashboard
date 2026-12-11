@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Toaster } from "react-hot-toast";
 import "./App.css";
@@ -9,6 +9,7 @@ import Sidebar from "./Vendor_dashboard/Sidebar/sidebar";
 import Header from "./Vendor_dashboard/Header/Header";
 import { VendorHeaderActionsProvider } from "./Vendor_dashboard/providers/VendorHeaderActionsContext";
 import ProtectedRoute from "./Vendor_dashboard/Auth/ProtectedRoute";
+import { rememberReturnPath } from "./services/authSession";
 import DoctorSidebar from "./Doctor_dashboard/Sidebar/sidebar";
 import DoctorAvailabilityCalendar2 from "./Doctor_dashboard/components/availability/DoctorAvailabilityCalendar/index";
 import DoctorVideoCall from "./Doctor_dashboard/components/videocall/DoctorVideoCall";
@@ -91,6 +92,13 @@ const LoadingFallback = () => (
     <p>Loading...</p>
   </div>
 );
+
+/** Logged-out visit to a dashboard URL: remember it, then send them to login. */
+function RedirectToLogin() {
+  const location = useLocation();
+  rememberReturnPath(location.pathname, location.search);
+  return <Navigate to="/login" replace />;
+}
 
 /** Redirects users who already completed onboarding away from onboarding pages */
 function OnboardingRedirect() {
@@ -288,10 +296,9 @@ function App() {
             <Route
               path="*"
               element={
-                <Navigate
-                  to={isAuthenticated ? ("/" + role + "/dashboard") : "/login"}
-                  replace
-                />
+                isAuthenticated
+                  ? <Navigate to={"/" + role + "/dashboard"} replace />
+                  : <RedirectToLogin />
               }
             />
 

@@ -2,6 +2,7 @@
 
 import axios from "axios";
 import toast from "react-hot-toast";
+import { rememberReturnPath } from "./authSession";
 
 const BASE_URL = process.env.REACT_APP_API_BASE;
 
@@ -166,11 +167,15 @@ API.interceptors.response.use(
 
                 processQueue(refreshError, null);
 
+                const returnPath = window.location.pathname;
+                const returnSearch = window.location.search;
+
                 // Clear Session
                 sessionStorage.clear();
 
-                // Redirect Login
-                if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+                // Redirect Login, then come back to this page
+                if (typeof window !== "undefined" && !returnPath.startsWith("/login")) {
+                    rememberReturnPath(returnPath, returnSearch);
                     window.location.href = "/login";
                 }
 
