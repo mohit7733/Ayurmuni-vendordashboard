@@ -37,7 +37,7 @@ export default function AddProduct() {
   const [activeTab, setActiveTab] = useState("product");
   const [errors, setErrors] = useState({});
   const [priceType, setPriceType] = useState("TP");
-  const [gst, setGst] = useState(18);
+  const [gst, setGst] = useState(0);
   const [varient, setVarient] = useState(false);
   const [platformFee, setPlatformFee] = useState(0);
   const [lists, setlists] = useState({
@@ -1727,7 +1727,7 @@ export default function AddProduct() {
               </div>
 
               {/* Price Calculator */}
-              {variantForm?.selling_price > 0 && (
+              {/* {variantForm?.selling_price > 0 && (
                 <div className="price-calculator">
                   <div className="calculator-header">
                     <h4>Price Calculator</h4>
@@ -1808,7 +1808,7 @@ export default function AddProduct() {
                       </div>
                     )}
                 </div>
-              )}
+              )} */}
             </div>
             <div className="modal-footer">
               <button className="btn-cancel" onClick={() => setShowVariantModal(false)}>
