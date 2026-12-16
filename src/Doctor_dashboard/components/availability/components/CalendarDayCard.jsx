@@ -49,7 +49,7 @@ const CalendarDayCard = ({ date, isCurrentMonth, isToday, isPast, slots, appoint
             </div>
 
             {/* Quick Add Button */}
-            {!isPast && isCurrentMonth && isHovered && (
+            {!isPast && isCurrentMonth  && (
                 <button
                     onClick={(e) => {
                         e.stopPropagation();

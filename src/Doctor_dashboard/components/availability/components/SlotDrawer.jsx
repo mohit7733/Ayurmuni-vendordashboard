@@ -1,5 +1,5 @@
 // components/SlotDrawer.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Clock, Plus, Trash2, Edit2, Coffee, Save, AlertCircle, IndianRupee } from 'lucide-react';
 import { format, isPast, isToday } from 'date-fns';
 import toast from 'react-hot-toast';
@@ -15,6 +15,8 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
     const [isLoading, setIsLoading] = useState(false);
     const [rangeStart, setRangeStart] = useState('');
     const [rangeEnd, setRangeEnd] = useState('');
+    const [rangeBuffer, setRangeBuffer] = useState(15);
+    const newSlotFormRef = useRef(null);
 
     const consultationMinutes = Math.max(Number(adminamount?.duration_minutes) || 30, 30);
 
@@ -50,6 +52,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                     // amount: editingSlot.amount > 0 ? editingSlot.amount : (baseamount || 0),
                     amount: editingSlot.amount > 0 ? editingSlot.amount : (adminamount?.global_fee && adminamount.global_fee > 0 ? adminamount.global_fee : "499"),
                     date: editingSlot.date || format(selectedDate, 'yyyy-MM-dd'),
+                    status: editingSlot.status,
                     is_new: false,
                     is_modified: false
                 }];
@@ -63,8 +66,18 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
         if (isOpen) {
             setRangeStart('');
             setRangeEnd('');
+            setRangeBuffer(15);
         }
     }, [isOpen, selectedDate]);
+
+    useEffect(() => {
+        const slot = slots[editingSlotId];
+        if (!slot?.is_new) return;
+        newSlotFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [editingSlotId]);
+
+    const bufferMinutes = Math.min(120, Math.max(0, Number(rangeBuffer) || 0));
+    const slotStep = consultationMinutes + bufferMinutes;
 
     const slotFee = adminamount?.global_fee && adminamount.global_fee > 0 ? adminamount.global_fee : "499";
 
@@ -104,7 +117,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                 slotDateTime.setHours(hours, minutes, 0, 0);
                 if (slotDateTime <= now) {
                     skippedPast += 1;
-                    cursor += consultationMinutes;
+                    cursor += slotStep;
                     continue;
                 }
             }
@@ -127,7 +140,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                     end_time: end,
                     max_patients: 5,
                     consultation_type: 'video',
-                    break_between_slots: 0,
+                    break_between_slots: bufferMinutes,
                     is_active: true,
                     amount: slotFee,
                     is_new: true,
@@ -135,7 +148,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                 });
             }
 
-            cursor += consultationMinutes;
+            cursor += slotStep;
         }
 
         if (generated.length === 0) {
@@ -182,7 +195,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
         while (cursor + consultationMinutes <= endMin) {
             const start = minutesToTime(cursor);
             const end = minutesToTime(cursor + consultationMinutes);
-            cursor += consultationMinutes;
+            cursor += slotStep;
 
             if (selectedIsToday) {
                 const [hours, minutes] = start.split(':').map(Number);
@@ -203,7 +216,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
 
         return {
             count,
-            leftover: (endMin - startMin) % consultationMinutes,
+            leftover: cursor < endMin ? endMin - cursor : 0,
             tooShort: endMin - startMin < consultationMinutes,
         };
     })();
@@ -262,13 +275,17 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
             endTime = date.toTimeString().slice(0, 5);
         }
 
+        const isExpired = String(oldSlot.status || '').toLowerCase() === 'expired';
+
         updatedSlots[index] = {
             ...oldSlot,
             [field]: value,
             amount: field === 'amount' ? Number(value) : oldSlot.amount,
             end_time: endTime,
             is_new: oldSlot.is_new || false,
-            is_modified: !oldSlot.is_new
+            is_modified: !oldSlot.is_new,
+            // Editing an expired slot reopens it. Other statuses stay as they are.
+            ...(isExpired ? { status: 'available', is_active: true } : {}),
         };
 
         // Auto-update next slot's start time if end time changes
@@ -459,6 +476,8 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
 
             if (modifiedSlots.length > 0 && onUpdate) {
                 const updatePromises = modifiedSlots.map(async (slot) => {
+                    const originalSlot = originalSlots.find(orig => orig.id === slot.id);
+                    const wasExpired = String(originalSlot?.status || slot.status || '').toLowerCase() === 'expired';
                     const updatedSlot = {
                         start_time: slot.start_time,
                         end_time: slot.end_time,
@@ -466,7 +485,8 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                         amount: Number(slot.amount || 0),
                         max_patients: Number(slot.max_patients || 1),
                         break_between_slots: Number(slot.break_between_slots || 0),
-                        is_active: slot.is_active,
+                        is_active: wasExpired ? true : slot.is_active,
+                        ...(wasExpired ? { status: 'available' } : {}),
                     };
                     await onUpdate(slot.id, updatedSlot);
                 });
@@ -531,10 +551,12 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                             <div className="mb-6 rounded-xl border border-[#0D614E]/20 bg-[#0D614E]/5 p-4">
                                 <p className="text-sm font-semibold text-gray-800">Auto create slots</p>
                                 <p className="text-xs text-gray-500 mt-1">
-                                    Select a start and end time. Slots of {consultationMinutes} minutes are created across that range,
-                                    for example 9:00 AM–9:30 AM, 9:30 AM–10:00 AM, and so on until the end time.
+                                    Select a start and end time. Slots of {consultationMinutes} minutes are created across that range
+                                    {bufferMinutes > 0
+                                        ? `, with ${bufferMinutes} minutes between one slot and the next.`
+                                        : ', one after another until the end time.'}
                                 </p>
-                                <div className="grid grid-cols-2 gap-3 mt-3">
+                                <div className="grid grid-cols-3 gap-3 mt-3">
                                     <div>
                                         <label className="block text-xs font-medium text-gray-600 mb-1">Start time</label>
                                         <input
@@ -558,13 +580,25 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                                             className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 bg-white"
                                         />
                                     </div>
+                                    <div>
+                                        <label className="block text-xs font-medium text-gray-600 mb-1">Buffer (min)</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            max="120"
+                                            step="5"
+                                            value={rangeBuffer}
+                                            onChange={(e) => setRangeBuffer(e.target.value)}
+                                            className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 bg-white"
+                                        />
+                                    </div>
                                 </div>
                                 {rangePreview && (
                                     <p className="text-xs text-[#0D614E] mt-2">
                                         {rangePreview.tooShort
                                             ? `This range is shorter than ${consultationMinutes} minutes.`
                                             : rangePreview.count > 0
-                                                ? `${rangePreview.count} slot(s) of ${consultationMinutes} min from ${formatTimeLabel(rangeStart)} to ${formatTimeLabel(rangeEnd)}.`
+                                                ? `${rangePreview.count} slot(s) of ${consultationMinutes} min${bufferMinutes > 0 ? ` with ${bufferMinutes} min between slots` : ''} from ${formatTimeLabel(rangeStart)} to ${formatTimeLabel(rangeEnd)}.`
                                                 : 'No new slots fit in this range. Those times are already past or already have slots.'}
                                         {rangePreview.leftover > 0 && rangePreview.count > 0
                                             ? ` The last ${rangePreview.leftover} min is shorter than one slot, so it is left out.`
@@ -582,35 +616,58 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
                                 </button>
                             </div>
 
-                            <div className="space-y-3 mb-6">
-                                {slots.map((slot, index) => (
-                                    <SlotEditorCard
-                                        key={slot.id}
-                                        selectedDate={selectedDate}
-                                        slot={slot}
-                                        index={index}
-                                        isEditing={editingSlotId === index}
-                                        onEdit={() => setEditingSlotId(index)}
-                                        onSave={() => setEditingSlotId(null)}
-                                        onUpdate={(field, value) => updateSlot(index, field, value)}
-                                        onDelete={() => removeSlot(index)}
-                                        onToggleActive={() => toggleSlotActive(index)}
-                                        adminamount={adminamount}
-                                    />
-                                ))}
-                            </div>
-
                             <button
                                 type="button"
                                 onClick={addNewSlot}
                                 disabled={isLoading}
-                                className="w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-600 hover:border-[#0D614E]/60 hover:text-[#0D614E] transition-all duration-200 flex items-center justify-center gap-2 mb-6 disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-600 hover:border-[#0D614E]/60 hover:text-[#0D614E] transition-all duration-200 flex items-center justify-center gap-2 mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 <Plus className="w-4 h-4" />
                                 {
                                     slots?.length > 0 ? 'Add Another Slot' : 'Add a New Slot'
                                 }
                             </button>
+
+                            {slots.map((slot, index) => (
+                                slot.is_new && editingSlotId === index ? (
+                                    <div key={slot.id} ref={newSlotFormRef} className="mb-6">
+                                        <SlotEditorCard
+                                            selectedDate={selectedDate}
+                                            slot={slot}
+                                            index={index}
+                                            isEditing
+                                            onEdit={() => setEditingSlotId(index)}
+                                            onSave={() => setEditingSlotId(null)}
+                                            onUpdate={(field, value) => updateSlot(index, field, value)}
+                                            onDelete={() => removeSlot(index)}
+                                            onToggleActive={() => toggleSlotActive(index)}
+                                            adminamount={adminamount}
+                                        />
+                                    </div>
+                                ) : null
+                            ))}
+
+                            <div className="space-y-3 mb-6">
+                                {slots.map((slot, index) => (
+                                    slot.is_new && editingSlotId === index ? null : (
+                                        <SlotEditorCard
+                                            key={slot.id}
+                                            selectedDate={selectedDate}
+                                            slot={slot}
+                                            index={index}
+                                            isEditing={editingSlotId === index}
+                                            onEdit={() => setEditingSlotId(index)}
+                                            onSave={() => setEditingSlotId(null)}
+                                            onUpdate={(field, value) => updateSlot(index, field, value)}
+                                            onDelete={() => removeSlot(index)}
+                                            onToggleActive={() => toggleSlotActive(index)}
+                                            adminamount={adminamount}
+                                        />
+                                    )
+                                ))}
+                            </div>
+
+
 
                             {!editingSlot && (
                                 <div className="border-t border-gray-200 pt-4 mb-6">
@@ -905,7 +962,7 @@ const SlotEditorCard = ({ slot, index, selectedDate, isEditing, onEdit, onSave, 
         <div className={`border rounded-xl p-4 transition-all ${slot.is_active && !isIncomplete ? 'border-gray-200 bg-white' : 'border-gray-200 bg-gray-50 opacity-60'
             }`}>
             {
-                slot?.status == "available" || slot?.is_new ? (
+                slot?.status == "available" || slot?.status == "expired" || slot?.is_new ? (
                     <div className="flex justify-between  mb-3">
                         <div className="flex items-center gap-3">
                             {
