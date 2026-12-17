@@ -10,6 +10,8 @@ import Header from "./Vendor_dashboard/Header/Header";
 import { VendorHeaderActionsProvider } from "./Vendor_dashboard/providers/VendorHeaderActionsContext";
 import ProtectedRoute from "./Vendor_dashboard/Auth/ProtectedRoute";
 import { rememberReturnPath } from "./services/authSession";
+import { allowPageLeave } from "./utils/pageLeave";
+import RefreshWarning from "./common/RefreshWarning";
 import DoctorSidebar from "./Doctor_dashboard/Sidebar/sidebar";
 import DoctorAvailabilityCalendar2 from "./Doctor_dashboard/components/availability/DoctorAvailabilityCalendar/index";
 import DoctorVideoCall from "./Doctor_dashboard/components/videocall/DoctorVideoCall";
@@ -110,6 +112,7 @@ function OnboardingRedirect() {
       const path = window.location.pathname;
 
       if (hasCompletedProfile && (path === "/vendor/onboarding" || path === "/doctor/onboarding")) {
+        allowPageLeave();
         window.location.replace(role === "doctor" ? "/doctor/dashboard" : "/vendor/dashboard");
       }
     } catch {
@@ -134,6 +137,7 @@ function App() {
 
   return (
     <>
+      <RefreshWarning />
       <Toaster
         position="top-right"
         gutter={12}
@@ -159,22 +163,19 @@ function App() {
           },
         }}
       />
-      {
-        videodetails?.showCall && videodetails?.appointment && videodetails?.patient && (
-          <FloatingVideoWindow
-            onClose={closeVideoCall}
-          >
+      <BrowserRouter>
+        <OnboardingRedirect />
+        {videodetails?.showCall && videodetails?.appointment && videodetails?.patient && (
+          <FloatingVideoWindow onClose={closeVideoCall}>
             <DoctorVideoCall
+              key={videodetails.appointment.id}
               embedded
-              consultationId={videodetails?.appointment?.id}
-              patientDetails={videodetails?.patient}
+              consultationId={videodetails.appointment.id}
+              patientDetails={videodetails.patient}
               onCallEnd={closeVideoCall}
             />
           </FloatingVideoWindow>
-        )
-      }
-      <BrowserRouter>
-        <OnboardingRedirect />
+        )}
         <Suspense fallback={<LoadingFallback />}>
           <Routes>
             {/* Reference route only — patient app integration is a separate repository */}

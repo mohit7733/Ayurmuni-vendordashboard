@@ -9,6 +9,7 @@
  */
 import axios from "axios";
 import API from "./api";
+import { getApiErrorMessage } from "../utils/apiError";
 
 const tokenCacheByAppointment = new Map();
 const joinedAttemptStartByAppointment = new Map();
@@ -236,7 +237,7 @@ export async function joinAgoraChannel(
 }
 
 export function apiErrorMessage(error, fallback) {
-  return error?.response?.data?.message || error?.message || fallback;
+  return getApiErrorMessage(error, fallback);
 }
 
 /** Human-readable ended-state copy from GET /call/status/ payload. */

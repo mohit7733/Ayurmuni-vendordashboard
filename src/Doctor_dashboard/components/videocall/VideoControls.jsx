@@ -58,11 +58,11 @@ const VideoControls = ({
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.3 }}
       className={embedded
-        ? "video-call-no-drag absolute bottom-2 left-2 right-2 z-50"
+        ? "video-call-no-drag video-call-controls absolute bottom-2 left-2 right-2 z-50"
         : "video-call-no-drag fixed bottom-8 left-14 right-0 z-50"}
     >
-      <div className="flex justify-center">
-        <div className="bg-black/50 backdrop-blur-xl rounded-2xl px-3 py-2 shadow-2xl border border-white/10">
+      <div className="flex justify-center max-w-full">
+        <div className={`bg-black/50 backdrop-blur-xl rounded-2xl px-3 py-2 shadow-2xl border border-white/10 ${embedded ? "max-w-full overflow-x-auto" : ""}`}>
           
           {callState === "idle" ? (
            ""

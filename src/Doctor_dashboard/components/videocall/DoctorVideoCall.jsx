@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import AgoraRTC from "agora-rtc-sdk-ng";
 import toast from "react-hot-toast";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { CheckCircle, AlertCircle, Loader2, Phone, Video, Clock } from "lucide-react";
 
@@ -22,6 +22,7 @@ import {
   reportJoinedEvent,
   startCall,
 } from "../../../services/appointmentCallService";
+import { allowPageLeave } from "../../../utils/pageLeave";
 
 // Recording Service
 class RecordingService {
@@ -87,6 +88,7 @@ const VIDEO_PLAY_CONFIG = { fit: "contain" };
 export default function DoctorVideoCall({ consultationId: consultationIdProp, patientDetails, onCallEnd, embedded = false }) {
   const { consultationId: consultationIdParam } = useParams();
   const consultationId = consultationIdProp || consultationIdParam;
+  const navigate = useNavigate();
 
   const [callState, setCallState] = useState("idle");
   const [callStatusData, setCallStatusData] = useState(null);
@@ -678,6 +680,9 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
       )}
       <VideoHeader
         embedded={embedded}
+        onOpenAppointment={embedded && consultationId
+          ? () => navigate(`/doctor/appointments/appointment/${consultationId}`)
+          : undefined}
         patientName={patientDetails?.first_name}
         duration={duration}
         isMuted={isMuted}
@@ -715,7 +720,10 @@ export default function DoctorVideoCall({ consultationId: consultationIdProp, pa
                     </a>
                   ) : (
                     <a
-                      onClick={() => window.location.reload()}
+                      onClick={() => {
+                        allowPageLeave();
+                        window.location.reload();
+                      }}
                       className="video-call-no-drag px-5 py-2 bg-[#0a4d3e] text-white rounded-lg text-sm"
                     >
                       Refresh & Allow

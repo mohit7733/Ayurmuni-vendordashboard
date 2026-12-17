@@ -20,6 +20,7 @@ import {
 import "./AddProduct.css";
 import { vendorService } from "../../../services/vendorService";
 import toast from "react-hot-toast";
+import { allowPageLeave } from "../../../utils/pageLeave";
 import UnicommerceNotice from "../../components/shared/UnicommerceNotice";
 import DashboardPageShell from "../../components/shared/DashboardPageShell";
 import Button from "../../components/shared/Button";
@@ -1031,7 +1032,8 @@ export default function EditProduct() {
             if (response.data.success) {
                 toast.success(response.data.message || "Product updated successfully");
                 setTimeout(() => {
-                    window.location.reload()
+                    allowPageLeave();
+                    window.location.reload();
                 }, 1000);
             }
         } catch (error) {

@@ -1992,8 +1992,7 @@ const AppointmentDetail = ({ videodetails }) => {
                                         <button
                                             onClick={() => {
                                                 videodetails({
-                                                    ...videodetails,
-                                                    showCall: !videodetails.showCall,
+                                                    showCall: true,
                                                     patient,
                                                     appointment,
                                                 });

@@ -51,13 +51,23 @@ input[type="number"] {
   width: 100%;
 }
 
+.video-call-host {
+  pointer-events: none;
+}
+
 .video-call-frame {
   position: fixed;
-  z-index: 9999999;
+  z-index: 2147483000;
   touch-action: none;
   user-select: none;
   cursor: grab;
   transform: none;
+  pointer-events: auto;
+}
+
+.video-call-frame--external {
+  position: absolute;
+  border-radius: 0;
 }
 
 .video-call-frame video,
@@ -69,9 +79,17 @@ input[type="number"] {
 }
 
 .video-call-window {
+  container-type: inline-size;
+  container-name: call;
   box-shadow:
     0 18px 50px rgba(0, 0, 0, 0.42),
     0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@container call (max-width: 340px) {
+  .video-call-brand-copy {
+    display: none;
+  }
 }
 
 .video-call-frame:hover .video-call-window {
@@ -114,16 +132,19 @@ input[type="number"] {
 .video-call-chrome-title {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: rgba(236, 253, 245, 0.88);
 }
 
 .video-call-chrome-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  margin-left: auto;
 }
 
 .video-call-size-group {
@@ -156,14 +177,36 @@ input[type="number"] {
   color: #fff;
 }
 
-.video-call-close {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 10px;
+.video-call-tool-split {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.16);
+  flex: 0 0 auto;
 }
 
-.video-call-close:hover {
+.video-call-size-group .video-call-close:hover {
   background: #dc2626;
+  color: #fff;
+}
+
+.video-call-pin {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.video-call-pin:hover,
+.video-call-pin[aria-pressed="true"] {
+  background: #0d614e;
   border-color: transparent;
   color: #fff;
 }

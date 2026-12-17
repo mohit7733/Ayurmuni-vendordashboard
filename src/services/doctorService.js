@@ -247,25 +247,23 @@
 
 // src/services/doctorService.js
 import API from "./api";
+import { getApiErrorMessage } from "../utils/apiError";
 
 // Custom error handler for service methods
 const handleServiceError = (error, customMessage = "") => {
     // Log error for debugging
     console.error(`Doctor Service Error${customMessage ? `: ${customMessage}` : ''}:`, error);
 
-    // Extract error message
-    const message =
-        error?.response?.data?.message ||
-        error?.response?.data?.detail ||
-        error?.message ||
-        "An unexpected error occurred";
+    // Field errors win over "Invalid data provided".
+    const message = getApiErrorMessage(error, "An unexpected error occurred");
 
     // Create a standardized error object
     const serviceError = {
         message,
-        status: error?.response?.status || 500,
+        status: error?.response?.status || error?.status || 500,
         originalError: error,
-        data: error?.response?.data || null,
+        data: error?.response?.data || error?.data || null,
+        apiToastShown: Boolean(error?.apiToastShown),
     };
 
     return Promise.reject(serviceError);

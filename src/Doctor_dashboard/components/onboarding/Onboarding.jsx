@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { doctorService } from '../../../services/doctorService';
 import { acceptLegalPolicies } from '../../../services/policyService';
+import { allowPageLeave } from '../../../utils/pageLeave';
+import { formatApiErrorData, notifyApiError } from '../../../utils/apiError';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import PoliciesListPopup from './policyslist';
@@ -763,12 +765,15 @@ const DoctorOnboarding = () => {
                 setShowSuccess(true);
                 setTimeout(() => {
                     setShowSuccess(false)
+                    allowPageLeave();
                     window.location.replace("/doctor/profile")
                 }, 4000);
+            } else {
+                toast.error(formatApiErrorData(response?.data, "Submission failed, Retry"));
             }
         } catch (error) {
             console.error(error);
-            toast.error(error?.response?.data?.message || "Submission failed, Retry");
+            notifyApiError(error, "Submission failed, Retry");
         } finally {
             setIsSubmitting(false);
         }
@@ -783,6 +788,7 @@ const DoctorOnboarding = () => {
                 onClick={() => {
                     localStorage.clear();
                     sessionStorage.clear();
+                    allowPageLeave();
                     window.location.href = "/login";
                 }}
                 className="mt-8 inline-flex items-center gap-2 px-4 py-2

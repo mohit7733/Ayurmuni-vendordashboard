@@ -11,6 +11,8 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { vendorService } from '../../../services/vendorService';
+import { allowPageLeave } from '../../../utils/pageLeave';
+import { formatApiErrorData, notifyApiError } from '../../../utils/apiError';
 
 // ==================== CONSTANTS ====================
 const BUSINESS_TYPES = [
@@ -391,7 +393,7 @@ const VendorProfile = () => {
             }
         } catch (error) {
             console.error('Failed to load profile data:', error);
-            toast.error('Failed to load profile data');
+            notifyApiError(error, 'Failed to load profile data');
         } finally {
             setIsLoading(false);
         }
@@ -435,13 +437,14 @@ const VendorProfile = () => {
                     sessionStorage.setItem('profile', JSON.stringify(profile)); // Update sessionStorage with new business name
                 }
                 fetchVendorProfile();
-                window.location.reload(); // Reload the page to reflect changes
+                allowPageLeave();
+                window.location.reload();
             } else {
-                toast.error(response?.data?.message || 'Failed to update profile');
+                toast.error(formatApiErrorData(response?.data, 'Failed to update profile'));
             }
         } catch (error) {
             console.error('Update error:', error);
-            toast.error('Failed to update profile');
+            notifyApiError(error, 'Failed to update profile');
         } finally {
             setIsSaving(false);
         }
@@ -472,14 +475,14 @@ const VendorProfile = () => {
                     setSelectedFile(null);
                     fetchVendorProfile();
                 } else {
-                    toast.error(response?.data?.message || 'Upload failed');
+                    toast.error(formatApiErrorData(response?.data, 'Upload failed'));
                 }
             } else {
-                toast.error(data?.data?.message || 'Upload failed');
+                toast.error(formatApiErrorData(data?.data, 'Upload failed'));
             }
         } catch (error) {
             console.error('Upload error:', error);
-            toast.error('Failed to upload document');
+            notifyApiError(error, 'Failed to upload document');
         } finally {
             setUploadingDoc(false);
         }
@@ -499,11 +502,11 @@ const VendorProfile = () => {
                 setNewBank(INITIAL_BANK_STATE);
                 fetchVendorProfile();
             } else {
-                toast.error(response?.data?.message || 'Failed to add bank account');
+                toast.error(formatApiErrorData(response?.data, 'Failed to add bank account'));
             }
         } catch (error) {
             console.error('Add bank error:', error);
-            toast.error('Failed to add bank account');
+            notifyApiError(error, 'Failed to add bank account');
         }
     }, [newBank, fetchVendorProfile]);
 
@@ -531,11 +534,11 @@ const VendorProfile = () => {
                 setEditBankIndex(null);
                 fetchVendorProfile();
             } else {
-                toast.error(response?.data?.message || 'Failed to update bank details');
+                toast.error(formatApiErrorData(response?.data, 'Failed to update bank details'));
             }
         } catch (error) {
             console.error('Update bank error:', error);
-            toast.error('Failed to update bank details');
+            notifyApiError(error, 'Failed to update bank details');
         }
     }, [vendorData.bank_details, fetchVendorProfile]);
 
@@ -546,11 +549,11 @@ const VendorProfile = () => {
                 toast.success('Primary bank updated successfully!');
                 fetchVendorProfile();
             } else {
-                toast.error(response?.data?.message || 'Failed to set primary bank');
+                toast.error(formatApiErrorData(response?.data, 'Failed to set primary bank'));
             }
         } catch (error) {
             console.error('Set primary bank error:', error);
-            toast.error('Failed to set primary bank');
+            notifyApiError(error, 'Failed to set primary bank');
         }
     }, [fetchVendorProfile]);
 
@@ -566,11 +569,11 @@ const VendorProfile = () => {
                 toast.success('Bank account removed successfully!');
                 fetchVendorProfile();
             } else {
-                toast.error(response?.data?.message || 'Failed to remove bank account');
+                toast.error(formatApiErrorData(response?.data, 'Failed to remove bank account'));
             }
         } catch (error) {
             console.error('Delete bank error:', error);
-            toast.error('Failed to remove bank account');
+            notifyApiError(error, 'Failed to remove bank account');
         }
     }, [vendorData.bank_details, fetchVendorProfile]);
 
@@ -606,7 +609,7 @@ const VendorProfile = () => {
             toast.success('Account deleted successfully');
             navigate('/login');
         } catch (error) {
-            toast.error('Failed to delete account');
+            notifyApiError(error, 'Failed to delete account');
         }
         setShowDeleteModal(false);
     }, [navigate]);

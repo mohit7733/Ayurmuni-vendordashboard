@@ -42,12 +42,47 @@ function cellValue(value) {
   return value;
 }
 
-function taxRate(taxes, name) {
-  if (!Array.isArray(taxes)) return "";
-  const match = taxes.find(
-    (tax) => String(tax?.name || "").toLowerCase() === String(name).toLowerCase()
+function asTaxList(taxes) {
+  if (Array.isArray(taxes)) return taxes.filter(Boolean);
+  if (taxes && typeof taxes === "object") return [taxes];
+  return [];
+}
+
+function taxPercentValue(tax) {
+  const value = tax?.percent ?? tax?.rate ?? tax?.tax_rate;
+  return value == null || value === "" ? "" : value;
+}
+
+function taxMatches(tax, label) {
+  const needle = String(label || "").trim().toLowerCase();
+  if (!needle || !tax || typeof tax !== "object") return false;
+  const candidates = [tax.name, tax.tax_type, tax.code, tax.tax_name]
+    .filter((value) => value != null && value !== "")
+    .map((value) => String(value).trim().toLowerCase().replace(/[_-]+/g, " "));
+  return candidates.some(
+    (value) => value === needle || value.startsWith(`${needle} `) || value.includes(needle)
   );
-  return match?.rate ?? "";
+}
+
+function taxRate(taxes, name) {
+  const match = asTaxList(taxes).find((tax) => taxMatches(tax, name));
+  return match ? taxPercentValue(match) : "";
+}
+
+function platformFeeRate(item) {
+  const fromTaxes = taxRate(item?.taxes, "Platform Fee");
+  if (fromTaxes !== "") return fromTaxes;
+
+  const sources = [item, item?.product];
+  const keys = ["platform_fee_percent", "platformFee", "platform_fee_rate", "platform_fee"];
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue;
+    for (const key of keys) {
+      const value = source[key];
+      if (value != null && value !== "") return value;
+    }
+  }
+  return "";
 }
 
 function formatHealthDiseases(list) {
@@ -90,7 +125,7 @@ export function mapCatalogueToRows(results = []) {
       "Cost Per Item": item?.cost_per_item ?? "",
       "Discount %": item?.discount ?? "",
       "GST %": taxRate(item?.taxes, "GST"),
-      "Platform Fee %": taxRate(item?.taxes, "Platform Fee"),
+      "Platform Fee %": platformFeeRate(item),
       "Calculation Mode": item?.calculation_mode || "",
       Quantity: item?.quantity ?? "",
       "Out of Stock": cellValue(item?.out_of_stock),
@@ -461,7 +496,6 @@ export const BULK_UPDATE_VARIANT_HEADERS = [
   "prescription_required",
   "expire_at",
   "tax_name",
-  "tax_rate",
 ];
 
 export const BULK_UPDATE_GALLERY_HEADERS = [
@@ -539,15 +573,15 @@ function formatHealthDiseaseIds(product = {}) {
   return "";
 }
 
-function pickTax(taxes = []) {
-  if (!Array.isArray(taxes) || !taxes.length) {
-    return { tax_name: "", tax_rate: "" };
+function pickTax(taxes) {
+  const list = asTaxList(taxes);
+  if (!list.length) {
+    return { tax_name: "" };
   }
-  const gst = taxes.find((tax) => String(tax?.name || "").toLowerCase() === "gst");
-  const chosen = gst || taxes[0];
+  const chosen = list.find((tax) => taxMatches(tax, "gst")) || list[0];
+  // Update Excel stores the tax code (GST_5), not the percent.
   return {
-    tax_name: chosen?.name || "",
-    tax_rate: chosen?.rate ?? "",
+    tax_name: chosen?.code || chosen?.name || "",
   };
 }
 
@@ -684,7 +718,7 @@ export function mapProductsToBulkUpdateSheets(products = [], references = {}) {
       if (!variant || typeof variant !== "object") return;
       const vendorSku =
         variant.vendor_sku_code || variant.sku_code || variant.sku || "";
-      const { tax_name, tax_rate } = pickTax(variant.taxes);
+      const { tax_name } = pickTax(variant.taxes);
 
       const variantId = variant.id || variant.variant_id || "";
       if (!variantId) return;
@@ -714,7 +748,6 @@ export function mapProductsToBulkUpdateSheets(products = [], references = {}) {
         prescription_required: boolCell(variant.prescription_required, false),
         expire_at: formatExpireAt(variant.expire_at),
         tax_name,
-        tax_rate,
       });
 
       collectVariantMedia(variant).forEach((media) => {

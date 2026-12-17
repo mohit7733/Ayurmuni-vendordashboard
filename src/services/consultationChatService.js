@@ -7,6 +7,7 @@
  * WS:           ws(s)://<host>/ws/communication/appointments/{appointment_id}/?token=<jwt>
  */
 import API from "./api";
+import { getApiErrorMessage } from "../utils/apiError";
 
 const CHAT_SENDER_DOCTOR = "doctor";
 const CHAT_SENDER_PATIENT = "patient";
@@ -297,7 +298,7 @@ export function mergeMessagesById(existing, incoming) {
 }
 
 export function apiErrorMessage(error, fallback = "Something went wrong") {
-  return error?.response?.data?.message || error?.message || fallback;
+  return getApiErrorMessage(error, fallback);
 }
 
 const MAX_RECONNECT_DELAY_MS = 30000;

@@ -5,6 +5,8 @@
  * can send them back there.
  */
 
+import { allowPageLeave } from "../utils/pageLeave";
+
 const AUTH_KEYS = [
   "accessToken",
   "refreshToken",
@@ -138,6 +140,7 @@ function installAuthSessionSync() {
       const sessionToken = sessionStorage.getItem("accessToken") || "";
       if (localToken !== sessionToken) {
         hydrate();
+        allowPageLeave();
         window.location.reload();
       }
     }, 120);

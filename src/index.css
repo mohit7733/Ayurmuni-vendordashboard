@@ -40,6 +40,7 @@ body {
   line-height: 1.5;
 
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* ============================= */
@@ -62,6 +63,10 @@ p {
 }
 
 :root {
+  --call-safe-top: env(safe-area-inset-top, 0px);
+  --call-safe-right: env(safe-area-inset-right, 0px);
+  --call-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --call-safe-left: env(safe-area-inset-left, 0px);
   --primary: #0D614E;
   --success: #16a34a;
   --danger: #dc2626;

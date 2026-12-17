@@ -3,6 +3,8 @@
 import axios from "axios";
 import toast from "react-hot-toast";
 import { rememberReturnPath } from "./authSession";
+import { allowPageLeave } from "../utils/pageLeave";
+import { applyDetailedApiMessage, getApiErrorMessage } from "../utils/apiError";
 
 const BASE_URL = process.env.REACT_APP_API_BASE;
 
@@ -67,7 +69,14 @@ API.interceptors.request.use(
  * Response Interceptor
  */
 API.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        // 200 responses can still be { success: false, message, errors }.
+        // Replace the generic wrapper so every caller that reads `.message` shows the field error.
+        if (response?.data && response.data.success === false) {
+            applyDetailedApiMessage(response.data);
+        }
+        return response;
+    },
 
     async (error) => {
         const originalRequest = error.config;
@@ -78,9 +87,9 @@ API.interceptors.response.use(
          * ==========================
          */
         if (error.response?.status === 404) {
+            applyDetailedApiMessage(error.response?.data);
             const message =
-                error?.response?.data?.message ||
-                error?.response?.data?.detail ||
+                getApiErrorMessage(error, "") ||
                 "The requested resource was not found";
 
             // Show specific 404 toast
@@ -94,6 +103,7 @@ API.interceptors.response.use(
             const notFoundError = new Error(message);
             notFoundError.status = 404;
             notFoundError.response = error.response;
+            notFoundError.apiToastShown = true;
             
             return Promise.reject(notFoundError);
         }
@@ -176,6 +186,7 @@ API.interceptors.response.use(
                 // Redirect Login, then come back to this page
                 if (typeof window !== "undefined" && !returnPath.startsWith("/login")) {
                     rememberReturnPath(returnPath, returnSearch);
+                    allowPageLeave();
                     window.location.href = "/login";
                 }
 
@@ -192,16 +203,13 @@ API.interceptors.response.use(
          * ==========================
          */
 
-        const message =
-            error?.response?.data?.message ||
-            error?.response?.data?.detail ||
-            Object.values(error?.response?.data || {})
-                ?.flat()
-                ?.join(", ") ||
-            error?.message ||
-            "Something went wrong";
+        applyDetailedApiMessage(error?.response?.data);
 
-        // Show Toast
+        const message = getApiErrorMessage(error, "Something went wrong");
+
+        // Show the field error (for example Gender: "other" is not a valid choice)
+        // instead of a generic wrapper such as "Invalid data provided".
+        error.apiToastShown = true;
         toast.error(message);
 
         // Reject Error

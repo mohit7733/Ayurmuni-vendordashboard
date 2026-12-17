@@ -3,42 +3,18 @@ import { useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { doctorService } from '../../../../services/doctorService';
 import { parseMonthlyAvailabilityResponse } from '../utils/calendarDataParser';
+import { getApiErrorMessage as readApiErrorMessage, wasApiErrorToasted } from '../../../../utils/apiError';
 
 // doctorService rejects with a plain { message, status, data, originalError }
-// object (see handleServiceError in services/doctorService.js), NOT an
-// AxiosError — so `error.response?.data` is undefined for API failures.
-// Look in every possible shape and surface the backend field error first,
-// e.g. errors: [{ slots: ["Past time slot cannot be created."] }] instead of
-// the generic "Validation failed." wrapper message.
-export const getApiErrorMessage = (error, fallback) => {
-    const data =
-        error?.response?.data ||
-        error?.data ||
-        error?.originalError?.response?.data;
-
-    const fieldMessages = [];
-    const collect = (value) => {
-        if (!value) return;
-        if (typeof value === 'string') fieldMessages.push(value);
-        else if (Array.isArray(value)) value.forEach(collect);
-        else if (typeof value === 'object') Object.values(value).forEach(collect);
-    };
-    collect(data?.errors);
-
-    return (
-        fieldMessages[0] ||
-        data?.detail ||
-        data?.message ||
-        error?.message ||
-        fallback
-    );
-};
+// object, so field errors are read from every shape the API can return.
+export const getApiErrorMessage = (error, fallback) => readApiErrorMessage(error, fallback);
 
 const showApiError = (error, fallback) => {
-    toast.error(getApiErrorMessage(error, fallback));
-    // Mark it so callers that also catch (e.g. SlotDrawer.handleSubmit)
-    // don't show a second, duplicate toast for the same failure.
+    // The shared API client already toasts field errors. Mark the error so
+    // callers such as SlotDrawer do not add a second toast.
     if (error && typeof error === 'object') error.toastShown = true;
+    if (wasApiErrorToasted(error)) return;
+    toast.error(getApiErrorMessage(error, fallback));
 };
 
 export const useCalendarData = () => {

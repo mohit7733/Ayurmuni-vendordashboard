@@ -1061,6 +1061,7 @@ import {
 } from 'lucide-react';
 import { doctorService } from '../../../services/doctorService';
 import toast from 'react-hot-toast';
+import { getApiFieldErrors, notifyApiError } from '../../../utils/apiError';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BsBank, BsGenderNeuter, BsInstagram, BsTwitter } from 'react-icons/bs';
 import { IconBase } from 'react-icons';
@@ -1089,7 +1090,7 @@ const VALIDATION_PATTERNS = {
 
 // ==================== CONSTANTS ====================
 const TITLES = ['Dr.', 'Prof.', 'Dr. (Prof.)'];
-const GENDERS = ['male', 'female', 'other'];
+const GENDERS = ['male', 'female'];
 const LANGUAGES_LIST = ['English', 'Hindi', 'Sanskrit', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Gujarati', 'Marathi', 'Bengali', 'Punjabi'];
 const THERAPIES_LIST = ['Abhyanga', 'Shirodhara', 'Pizhichil', 'Njavarakizhi', 'Elakizhi', 'Udvartanam', 'Vasti', 'Nasya', 'Raktamokshana', 'Lepanam', 'Dhara'];
 const CONSULTATION_MODES_LIST = ['video', 'chat'];
@@ -1675,6 +1676,11 @@ const DoctorProfile = () => {
             }
         }
 
+        const gender = String(doctorData.gender || '').trim().toLowerCase();
+        if (gender && !GENDERS.includes(gender)) {
+            errors.gender = `"${doctorData.gender}" is not a valid choice.`;
+        }
+
         return errors;
     }, [doctorData, validateFieldWithPattern]);
 
@@ -1751,7 +1757,7 @@ const DoctorProfile = () => {
                 return next;
             });
         } catch (error) {
-            toast.error('Failed to load profile data');
+            notifyApiError(error, 'Failed to load profile data');
         } finally {
             setIsLoading(false);
         }
@@ -1823,7 +1829,7 @@ const DoctorProfile = () => {
         const errors = validateAllFields();
         if (Object.keys(errors).length > 0) {
             setValidationErrors(errors);
-            toast.error('Please fix validation errors before saving');
+            toast.error(Object.values(errors)[0] || 'Please fix validation errors before saving');
             // Scroll to first error
             const firstErrorField = Object.keys(errors)[0];
             const element = document.querySelector(`[name="${firstErrorField}"]`);
@@ -1851,7 +1857,11 @@ const DoctorProfile = () => {
                 window.dispatchEvent(new Event('doctor-profile-updated'));
             }
         } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to update profile');
+            const fieldErrors = getApiFieldErrors(error);
+            if (Object.keys(fieldErrors).length > 0) {
+                setValidationErrors((prev) => ({ ...prev, ...fieldErrors }));
+            }
+            notifyApiError(error, 'Failed to update profile');
         } finally {
             setIsSaving(false);
         }
@@ -1891,7 +1901,7 @@ const DoctorProfile = () => {
             toast.success('Bank details updated successfully!');
             await fetchDoctorProfile();
         } catch (err) {
-            toast.error('Failed to update bank details');
+            notifyApiError(err, 'Failed to update bank details');
         }
         setEditIndex(null);
         setBankValidationErrors({});
@@ -1915,7 +1925,7 @@ const DoctorProfile = () => {
             setNewBankErrors({});
         } catch (err) {
             console.error(err);
-            toast.error('Failed to add bank details');
+            notifyApiError(err, 'Failed to add bank details');
         }
     }, [newBank]);
 
@@ -1950,7 +1960,7 @@ const DoctorProfile = () => {
             setSelectedFile(null);
             await fetchDoctorProfile();
         } catch (error) {
-            toast.error('Failed to upload document', error.response?.data?.message);
+            notifyApiError(error, 'Failed to upload document');
         } finally {
             setloadingdoc(false)
         }
@@ -1996,7 +2006,7 @@ const DoctorProfile = () => {
                 toast.success("Profile photo updated successfully");
                 await fetchDoctorProfile();
             } catch (error) {
-                toast.error("Failed to upload photo");
+                notifyApiError(error, "Failed to upload photo");
             } finally {
                 clearInterval(interval);
                 setTimeout(() => setUploadProgress(0), 1000);
@@ -2022,7 +2032,7 @@ const DoctorProfile = () => {
             setShowPasswordModal(false);
             e.target.reset();
         } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to change password');
+            notifyApiError(error, 'Failed to change password');
         }
     }, []);
 
@@ -2033,7 +2043,7 @@ const DoctorProfile = () => {
             sessionStorage.clear();
             navigate('/login');
         } catch (error) {
-            toast.error('Failed to delete account');
+            notifyApiError(error, 'Failed to delete account');
         } finally {
             setShowDeleteModal(false);
         }
@@ -2228,7 +2238,7 @@ const DoctorProfile = () => {
                                         <FormInput label="First Name" value={doctorData.first_name} onChange={(e) => handleInputChange('first_name', e.target.value)} onBlur={() => handleBlurValidation('first_name')} disabled={!isEditing} required error={validationErrors.first_name} />
                                         <FormInput label="Last Name" value={doctorData.last_name} onChange={(e) => handleInputChange('last_name', e.target.value)} onBlur={() => handleBlurValidation('last_name')} disabled={!isEditing} required error={validationErrors.last_name} />
                                         <FormInput label="Date of Birth" value={doctorData.dob?.split('T')[0] || doctorData.dob} onChange={(e) => handleInputChange('dob', e.target.value)} disabled={!isEditing} type="date" max={new Date(new Date().setFullYear(new Date().getFullYear() - 25)).toISOString().split("T")[0]} error={validationErrors.dob} />
-                                        <FormSelect label="Gender" value={doctorData.gender} onChange={(e) => handleInputChange('gender', e.target.value)} disabled={!isEditing} options={GENDERS} icon={BsGenderNeuter} />
+                                        <FormSelect label="Gender" value={doctorData.gender} onChange={(e) => handleInputChange('gender', e.target.value)} disabled={!isEditing} options={GENDERS} icon={BsGenderNeuter} error={validationErrors.gender} />
                                         <FormInput label="Nationality" value={doctorData.nationality} onChange={(e) => handleInputChange('nationality', e.target.value)} onBlur={() => handleBlurValidation('nationality')} disabled={!isEditing} error={validationErrors.nationality} />
                                         <label className='-mb-3'>Selected Languages</label>
                                         <ChipInput items={doctorData.languages_spoken || []} onAdd={(val) => handleArrayAdd('languages_spoken', val)}

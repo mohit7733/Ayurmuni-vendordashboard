@@ -15,6 +15,7 @@ import { useVendorHeaderActionsSlot } from "../providers/VendorHeaderActionsCont
 import PoliciesListPopup from "../../Doctor_dashboard/components/onboarding/policyslist";
 import { acceptLegalPolicies } from "../../services/policyService";
 import toast from "react-hot-toast";
+import { allowPageLeave } from "../../utils/pageLeave";
 
 const VENDOR_TITLES = {
     "/vendor/dashboard": "Dashboard",
@@ -121,7 +122,10 @@ const Header = () => {
 
     const LogOutprofile = () => {
         sessionStorage.clear();
-        setTimeout(() => window.location.replace("/login"), 300);
+        setTimeout(() => {
+            allowPageLeave();
+            window.location.replace("/login");
+        }, 300);
     };
 
     const displayName =

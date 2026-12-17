@@ -21,6 +21,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { useParams } from "react-router-dom";
+import { allowPageLeave } from "../../../utils/pageLeave";
 import VideoPip from "./VideoPip";
 import {
   apiErrorMessage,
@@ -527,7 +528,10 @@ export default function PatientVideoCallWeb({ doctorName = "Doctor", onCallEnd }
           )}
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              allowPageLeave();
+              window.location.reload();
+            }}
             className="w-full sm:w-auto px-8 py-3 bg-[#0D614E] text-white rounded-xl hover:bg-[#0a4d3e] transition-colors font-medium"
           >
             Close

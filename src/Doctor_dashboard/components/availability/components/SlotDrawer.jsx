@@ -505,7 +505,7 @@ const SlotDrawer = ({ isOpen, selectedDate, editingSlot, onClose, onSave, onUpda
             console.error("Slot submit error:", error);
             // useCalendarData already toasted the specific backend message
             // (e.g. "Past time slot cannot be created.") — don't toast twice.
-            if (!error?.toastShown) {
+            if (!error?.toastShown && !error?.apiToastShown) {
                 toast.error(getApiErrorMessage(error, "Something went wrong while saving slots"));
             }
         } finally {

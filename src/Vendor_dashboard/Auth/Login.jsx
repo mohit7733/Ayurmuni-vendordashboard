@@ -5,6 +5,7 @@ import banner from "../../Assests/banner/login_banner.png";
 import logo from "../../Assests/logo/short_logo.svg";
 import { authService } from "../../services/authService";
 import { consumePostLoginPath } from "../../services/authSession";
+import { allowPageLeave } from "../../utils/pageLeave";
 import "./login.css";
 import { AlertTriangle } from "lucide-react";
 
@@ -794,6 +795,7 @@ export default function AuthPage() {
 
         // Wait for storage update
         setTimeout(() => {
+          allowPageLeave();
           window.location.replace(redirectPath);
         }, 1000);
 
@@ -823,6 +825,7 @@ export default function AuthPage() {
       });
       sessionStorage.setItem("accessToken", sessionStorage.getItem("restoreToken"));
       sessionStorage.removeItem("restoreToken")
+      allowPageLeave();
       window.location.reload()
       setdeleteAccountActive(false)
     } catch (error) {
@@ -878,6 +881,7 @@ export default function AuthPage() {
       hasCompletedProfile = false;
     }
 
+    allowPageLeave();
     window.location.replace(consumePostLoginPath(role, hasCompletedProfile));
   }, []);
 

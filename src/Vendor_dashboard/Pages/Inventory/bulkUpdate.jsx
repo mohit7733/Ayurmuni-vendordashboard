@@ -76,7 +76,7 @@ const UPDATE_SHEET_GUIDE = [
     {
         name: "Variants",
         columns:
-            "product_id, variant_id, vendor_sku_code, title, is_default, physical_state, calculation_mode, cost_per_item, size, weightage, selling_price, mrp, discount, is_free_shipping, shipping_amount, is_returnable, returnable_days, pay_on_delivery, prescription_required, expire_at, tax_name, tax_rate",
+            "product_id, variant_id, vendor_sku_code, title, is_default, physical_state, calculation_mode, cost_per_item, size, weightage, selling_price, mrp, discount, is_free_shipping, shipping_amount, is_returnable, returnable_days, pay_on_delivery, prescription_required, expire_at, tax_name",
         tip: "One row per SKU/size. Keep product_id + variant_id as real UUIDs from Download Product Excel. Keep vendor_sku_code unchanged so existing variants update correctly.",
     },
     {

@@ -14,6 +14,7 @@ import {
     Stethoscope,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { allowPageLeave } from '../../../utils/pageLeave';
 import {
     fetchConversationList,
     fetchConversationMessages,
@@ -1091,6 +1092,7 @@ const Messenger = ({ onSendMessage, onPatientSelect }) => {
                                 className="md:hidden p-2 -ml-1 rounded-lg hover:bg-gray-100 shrink-0"
                                 onClick={() => {
                                     if (patientId) {
+                                        allowPageLeave();
                                         window.location.replace("/doctor/messenger");
                                         return;
                                     }

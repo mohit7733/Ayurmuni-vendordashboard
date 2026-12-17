@@ -1,7 +1,7 @@
 // components/VideoHeader.jsx - Compact Version
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Leaf, User, Clock, Mic, MicOff, Video, VideoOff, Wifi, WifiOff, Activity } from 'lucide-react';
+import { ArrowLeft, Leaf, User, Clock, Mic, MicOff, Video, VideoOff, Wifi, WifiOff, Activity } from 'lucide-react';
 
 const VideoHeader = ({ 
   patientName, 
@@ -12,6 +12,7 @@ const VideoHeader = ({
   isRecording,
   recordingDuration,
   embedded = false,
+  onOpenAppointment,
 }) => {
   const formatDuration = (secs) => {
     const m = Math.floor(secs / 60);
@@ -30,28 +31,38 @@ const VideoHeader = ({
       initial={{ y: -50, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.3 }}
-      className={embedded ? "z-20 mx-3" : "sticky top-4 z-50 mx-4"}
+      className={embedded ? "z-20 mx-2 shrink-0" : "sticky top-4 z-50 mx-4"}
     >
       <div className="bg-gradient-to-r from-[#0a4d3e] to-[#0d614e] rounded-xl shadow-lg backdrop-blur-sm border border-white/10">
-        <div className="px-4 py-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className={embedded ? "px-2 py-1.5" : "px-4 py-2"}>
+          <div className={`flex items-center justify-between ${embedded ? "gap-1.5 min-w-0" : "gap-2"}`}>
             
-            {/* Brand - Compact */}
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center">
-                <Leaf size={16} className="text-white" />
+            {embedded && onOpenAppointment ? (
+              <button
+                type="button"
+                className="video-call-no-drag inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-[11px] font-semibold text-[#0a4d3e] shadow-sm hover:bg-emerald-50"
+                onClick={onOpenAppointment}
+              >
+                <ArrowLeft size={13} strokeWidth={2.5} />
+                Appointment
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center shrink-0">
+                  <Leaf size={16} className="text-white" />
+                </div>
+                <div className="hidden sm:block">
+                  <h1 className="text-sm font-bold text-white leading-tight">AyurMuni</h1>
+                  <p className="text-[10px] text-emerald-100 leading-tight">Telemedicine</p>
+                </div>
               </div>
-              <div className="hidden sm:block">
-                <h1 className="text-sm font-bold text-white">AyurMuni</h1>
-                <p className="text-[10px] text-emerald-100">Telemedicine</p>
-              </div>
-            </div>
+            )}
 
             {/* Patient & Duration - Compact */}
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-white/10 rounded-lg">
-                <User size={12} className="text-emerald-200" />
-                <span className="text-xs text-white font-medium max-w-[100px] truncate">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-white/10 rounded-lg min-w-0">
+                <User size={12} className="text-emerald-200 shrink-0" />
+                <span className={`text-xs text-white font-medium truncate ${embedded ? "max-w-[4.75rem]" : "max-w-[100px]"}`}>
                   {patientName?.split(' ')[0] || "Patient"}
                 </span>
               </div>
@@ -75,7 +86,7 @@ const VideoHeader = ({
             </div>
 
             {/* Status Indicators - Compact */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               {/* Network Quality */}
               <div className="px-1.5 py-1 bg-white/10 rounded-lg">
                 {getQualityIcon()}

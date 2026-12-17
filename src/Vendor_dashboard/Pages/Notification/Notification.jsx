@@ -35,6 +35,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { notificationService } from "../../../services/notificationService";
+import { allowPageLeave } from "../../../utils/pageLeave";
 
 const Notification = () => {
   const navigate = useNavigate();
@@ -108,7 +109,8 @@ const Notification = () => {
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
       toast.success("Marked as read");
-      window.location.reload(); // Refresh the page to reflect changes
+      allowPageLeave();
+      window.location.reload();
     } catch (error) {
       toast.error("Failed to mark as read");
     } finally {
@@ -127,7 +129,8 @@ const Notification = () => {
       );
       setUnreadCount(0);
       toast.success("All notifications marked as read");
-      window.location.reload(); // Refresh the page to reflect changes
+      allowPageLeave();
+      window.location.reload();
     } catch (error) {
       toast.error("Failed to mark all as read");
     } finally {
@@ -146,7 +149,8 @@ const Notification = () => {
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
       toast.success("Notification deleted");
-      window.location.reload(); // Refresh the page to reflect changes
+      allowPageLeave();
+      window.location.reload();
     } catch (error) {
       toast.error("Failed to delete notification");
     } finally {
@@ -163,7 +167,8 @@ const Notification = () => {
       setNotifications([]);
       setUnreadCount(0);
       toast.success("All notifications cleared");
-      window.location.reload(); // Refresh the page to reflect changes
+      allowPageLeave();
+      window.location.reload();
     } catch (error) {
       toast.error("Failed to clear notifications");
     } finally {
