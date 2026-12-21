@@ -534,9 +534,9 @@ const ProductDetail = () => {
               variants.map((v) => {
                 const cover = getVariantCoverImageUrl(v) || Ayurvedaimage;
                 const qty = getVariantQuantity(v);
-                const taxes = (v.taxes || [])
-                  .map((t) => `${t.name} ${t.rate}%`)
-                  .join(", ");
+                const taxes = v.taxes
+                  ? `${v.taxes.tax_type} ${v.taxes.percent}%`
+                  : "";
 
                 return (
                   <article key={v.id} className="ds-card pd-variant-card">

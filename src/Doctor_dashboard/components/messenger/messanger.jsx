@@ -945,11 +945,11 @@ const Messenger = ({ onSendMessage, onPatientSelect }) => {
             return;
         }
 
-        if (!file.type.startsWith('image/')) {
-            toast.error('Only image attachments are supported.');
-            if (fileInputRef.current) fileInputRef.current.value = '';
-            return;
-        }
+        // if (!file.type.startsWith('image/')) {
+        //     toast.error('Only image attachments are supported.');
+        //     if (fileInputRef.current) fileInputRef.current.value = '';
+        //     return;
+        // }
 
         setPendingImage((prev) => {
             if (prev?.previewUrl) {
@@ -1200,7 +1200,7 @@ const Messenger = ({ onSendMessage, onPatientSelect }) => {
                                     ref={fileInputRef}
                                     onChange={handleFileSelect}
                                     className="hidden"
-                                    accept="image/*"
+                                    // accept="image/*"
                                 />
                             </div>
                             <textarea
