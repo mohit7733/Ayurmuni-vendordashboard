@@ -638,6 +638,18 @@ export const doctorService = {
         );
     },
 
+    getDoctorPackageCatalog: (search = "") => {
+        const params = new URLSearchParams({ view: "catalog" });
+        const keyword = String(search || "").trim();
+        if (keyword) {
+            params.set("search", keyword);
+        }
+        return handleApiCall(
+            () => API.get(`/packages/doctor/?${params.toString()}`),
+            "Failed to fetch package catalog"
+        );
+    },
+
     getAppointmentprec: (pid, id) => {
         return handleApiCall(
             () => API.get(`/doctors/prescription/?patient_id=${pid || ''}&appointment_id=${id || ''}`),

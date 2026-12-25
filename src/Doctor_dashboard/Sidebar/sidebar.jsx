@@ -13,7 +13,7 @@ import {
   Message,
   Bowlrice,
 } from "./Icons";
-import { Clock3, ListChecks, Menu, X, XCircle } from "lucide-react";
+import { Clock3, ListChecks, Menu, MessagesSquare, X, XCircle } from "lucide-react";
 
 const AVAILABILITY_ICON = Appointment;
 
@@ -33,6 +33,7 @@ const DoctorSidebar = () => {
     { name: "Appointment", icon: <Appointment />, path: "/doctor/appointments" },
     { name: "Patients", icon: <Patients />, path: "/doctor/patients" },
     { name: "Messanger", icon: <Message />, path: "/doctor/messenger" },
+    { name: "Panel Discussion", icon: <MessagesSquare size={18} />, path: "/doctor/panel-discussion" },
     // { name: "Earnings", icon: <FinanceIcon />, path: "/doctor/earnings" },
     isdietitian && {
       name: "Diets",

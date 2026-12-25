@@ -60,7 +60,7 @@ const STATUS_CONFIG = {
 };
 
 const CONSULTATION_TYPES = ['video', 'chat', 'in-person'];
-const STATUS_OPTIONS = ['confirmed', 'completed', 'cancelled', 'rescheduled', 'reschedule'];
+const STATUS_OPTIONS = ['confirmed', 'completed', 'cancelled', 'rescheduled', 'reschedule', 'missed'];
 const ITEMS_PER_PAGE_OPTIONS = [5, 10, 15, 25, 50];
 
 // ==================== HELPER FUNCTIONS ====================
@@ -92,6 +92,112 @@ const getStatusIcon = (status) => {
     const Icon = config.icon;
     return <Icon size={16} className={config.color.split(' ')[1]} />;
 };
+
+// Rescheduled appointments are treated as confirmed for call, actions, and related UI.
+const isConfirmedLevelStatus = (status) => status === 'confirmed' || status === 'rescheduled';
+
+const getCallStatus = (appointment) => {
+    if (!isConfirmedLevelStatus(appointment.status)) {
+        return null;
+    }
+
+    const startDateTime = new Date(
+        `${appointment.appointment_date}T${appointment.start_time}`
+    );
+
+    const endDateTime = new Date(
+        `${appointment.appointment_date}T${appointment.end_time}`
+    );
+
+    const now = new Date();
+
+    if (now >= startDateTime && now < endDateTime) {
+        return "live";
+    }
+
+    if (now >= endDateTime) {
+        return "ended";
+    }
+
+    return "upcoming";
+};
+
+// Highlight rows that need doctor attention so they stand out in the table.
+const getActionRowHighlight = (appointment) => {
+    const callStatus = getCallStatus(appointment);
+
+    if (callStatus === 'live') {
+        return {
+            key: 'live',
+            rowClass: 'bg-red-50 hover:bg-red-100 shadow-[inset_4px_0_0_0_#ef4444]',
+        };
+    }
+
+    if (callStatus === 'ended') {
+        return {
+            key: 'prescription_pending',
+            rowClass: 'bg-amber-50 hover:bg-amber-100 shadow-[inset_4px_0_0_0_#f59e0b]',
+        };
+    }
+
+    if (callStatus === 'upcoming') {
+        return {
+            key: 'upcoming',
+            rowClass: 'bg-yellow-50 hover:bg-yellow-100 shadow-[inset_4px_0_0_0_#eab308]',
+        };
+    }
+
+    if (appointment.status === 'rescheduled') {
+        return {
+            key: 'rescheduled',
+            rowClass: 'bg-orange-50 hover:bg-orange-100 shadow-[inset_4px_0_0_0_#fb923c]',
+        };
+    }
+
+    if (appointment.status === 'confirmed') {
+        return {
+            key: 'confirmed',
+            rowClass: 'bg-blue-50 hover:bg-blue-100 shadow-[inset_4px_0_0_0_#60a5fa]',
+        };
+    }
+
+    return {
+        key: null,
+        rowClass: 'hover:bg-gray-50',
+    };
+};
+
+const ACTION_SORT_RANK = {
+    live: 0,
+    prescription_pending: 1,
+    upcoming: 2,
+    confirmed: 3,
+    rescheduled: 4,
+};
+
+const APPOINTMENT_FETCH_PAGE_SIZE = 100;
+
+const getActionSortRank = (appointment) => {
+    const key = getActionRowHighlight(appointment).key;
+    return key ? (ACTION_SORT_RANK[key] ?? 50) : 99;
+};
+
+const mapAppointment = (apt) => ({
+    id: apt.id,
+    appointment_date: apt.appointment_date,
+    start_time: apt.start_time,
+    end_time: apt.end_time,
+    consultation_type: apt.type || apt.consultation_type,
+    status: apt.status,
+    concern: apt.concern,
+    patient_name: apt.patient_name || 'Unknown Patient',
+    patient_prakriti: apt.prakriti,
+    day: apt.day,
+    call_status: apt.call_status,
+    cancelled_by: apt.cancelled_by,
+    cancellation_reason: apt.cancellation_reason,
+    missed_by: apt.missed_by,
+});
 
 // ==================== REUSABLE COMPONENTS ====================
 const StatCard = ({ title, value, icon: Icon, iconBg, iconColor, trend }) => (
@@ -536,7 +642,6 @@ const AppointmentsPage = () => {
         rescheduled: 0,
         completed: 0,
     });
-    const [totalItems, setTotalItems] = useState(0);
 
     useEffect(() => {
         const timeoutId = setTimeout(() => {
@@ -551,36 +656,42 @@ const AppointmentsPage = () => {
     const fetchAppointments = useCallback(async () => {
         setIsLoading(true);
         try {
-            const response = await doctorService?.getAppointment(
+            const filters = {
+                search: debouncedSearchTerm,
+                status: statusFilter,
+                appointment_date: searchbydate,
+            };
+            const firstResponse = await doctorService?.getAppointment(
                 "appointment",
-                currentPage,
-                itemsPerPage,
-                {
-                    search: debouncedSearchTerm,
-                    status: statusFilter,
-                    appointment_date: searchbydate,
-                }
+                1,
+                APPOINTMENT_FETCH_PAGE_SIZE,
+                filters
             );
-            if (response?.data?.success && response?.data?.data?.results) {
-                const appointmentsData = response.data.data.results.map(apt => ({
-                    id: apt.id,
-                    appointment_date: apt.appointment_date,
-                    start_time: apt.start_time,
-                    end_time: apt.end_time,
-                    consultation_type: apt.type || apt.consultation_type,
-                    status: apt.status,
-                    concern: apt.concern,
-                    patient_name: apt.patient_name || 'Unknown Patient',
-                    patient_prakriti: apt.prakriti,
-                    day: apt.day,
-                    call_status: apt.call_status,
-                    cancelled_by: apt.cancelled_by,
-                    cancellation_reason: apt.cancellation_reason,
-                    missed_by: apt.missed_by,
-                }));
+            if (firstResponse?.data?.success && firstResponse?.data?.data?.results) {
+                const firstResults = firstResponse.data.data.results;
+                const totalCount = firstResponse.data.data.count ?? firstResults.length;
+                const totalFetchPages = Math.max(1, Math.ceil(totalCount / APPOINTMENT_FETCH_PAGE_SIZE));
+                let allResults = [...firstResults];
+
+                if (totalFetchPages > 1) {
+                    const remainingResponses = await Promise.all(
+                        Array.from({ length: totalFetchPages - 1 }, (_, index) =>
+                            doctorService.getAppointment(
+                                "appointment",
+                                index + 2,
+                                APPOINTMENT_FETCH_PAGE_SIZE,
+                                filters
+                            )
+                        )
+                    );
+                    remainingResponses.forEach((response) => {
+                        allResults = allResults.concat(response?.data?.data?.results || []);
+                    });
+                }
+
+                const appointmentsData = allResults.map(mapAppointment);
                 setAppointments(appointmentsData);
-                setTotalItems(response.data.data.count ?? appointmentsData.length);
-                const counts = response.data.data.total_counts;
+                const counts = firstResponse.data.data.total_counts;
                 if (counts) {
                     setAppointmentStats({
                         total: counts.total ?? 0,
@@ -592,7 +703,6 @@ const AppointmentsPage = () => {
                 }
             } else {
                 setAppointments([]);
-                setTotalItems(0);
                 setAppointmentStats({
                     total: 0,
                     today: 0,
@@ -614,20 +724,25 @@ const AppointmentsPage = () => {
         // } catch (error) {
         //     toast.error('Failed to load appointments');
         // }
-    }, [currentPage, debouncedSearchTerm, itemsPerPage, searchbydate, statusFilter]);
+    }, [debouncedSearchTerm, searchbydate, statusFilter]);
 
     useEffect(() => {
         fetchAppointments();
     }, [fetchAppointments]);
 
-    // Sort and filter current page (type filter + sort are client-side on page results)
-    const displayedAppointments = useMemo(() => {
+    // Keep action-needed appointments at the top of the table.
+    const sortedAppointments = useMemo(() => {
         let filtered = appointments.filter(apt => {
             const matchesType = typeFilter === 'all' || apt.consultation_type === typeFilter;
             return matchesType;
         });
 
         filtered.sort((a, b) => {
+            const priorityDiff = getActionSortRank(a) - getActionSortRank(b);
+            if (priorityDiff !== 0) {
+                return priorityDiff;
+            }
+
             let comparison = 0;
 
             switch (sortBy) {
@@ -656,7 +771,18 @@ const AppointmentsPage = () => {
         return filtered;
     }, [appointments, typeFilter, sortBy, sortOrder]);
 
-    const totalPages = Math.ceil(totalItems / itemsPerPage);
+    const displayedAppointments = useMemo(() => {
+        const startIndex = (currentPage - 1) * itemsPerPage;
+        return sortedAppointments.slice(startIndex, startIndex + itemsPerPage);
+    }, [sortedAppointments, currentPage, itemsPerPage]);
+
+    const totalPages = Math.ceil(sortedAppointments.length / itemsPerPage) || 1;
+
+    useEffect(() => {
+        if (currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
 
     // Statistics from API total_counts
     const stats = appointmentStats;
@@ -776,32 +902,6 @@ const AppointmentsPage = () => {
         toast.success('Appointments exported successfully');
     };
 
-
-    const getCallStatus = (appointment) => {
-        if (appointment.status !== "confirmed") {
-            return null;
-        }
-
-        const startDateTime = new Date(
-            `${appointment.appointment_date}T${appointment.start_time}`
-        );
-
-        const endDateTime = new Date(
-            `${appointment.appointment_date}T${appointment.end_time}`
-        );
-
-        const now = new Date();
-
-        if (now >= startDateTime && now < endDateTime) {
-            return "live";
-        }
-
-        if (now >= endDateTime) {
-            return "ended";
-        }
-
-        return "upcoming";
-    };
 
     return (
         <div className="min-h-screen bg-gray-50">
@@ -1017,8 +1117,9 @@ const AppointmentsPage = () => {
                                                 (appointmentDateTime.getTime() - now.getTime()) / (1000 * 60);
 
                                             const canTakeAction = minutesUntilAppointment > 0;
+                                            const rowHighlight = getActionRowHighlight(appointment);
                                             return (
-                                                <tr key={appointment.id} className="hover:bg-gray-50 transition-colors">
+                                                <tr key={appointment.id} className={`${rowHighlight.rowClass} transition-colors`}>
                                                     <td className="px-6 py-4">
                                                         <div className="flex flex-col">
                                                             <span className="text-sm font-medium text-gray-800">{formatDate(appointment.appointment_date)}</span>
@@ -1141,7 +1242,7 @@ const AppointmentsPage = () => {
                                                             </div>
                                                         )}
 
-                                                        {appointment.status === "confirmed" && getCallStatus(appointment) === "live" && (
+                                                        {isConfirmedLevelStatus(appointment.status) && getCallStatus(appointment) === "live" && (
                                                             <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 text-xs rounded-full animate-pulse">
                                                                 <span className="w-1.5 h-1.5 bg-red-500 rounded-full"></span>
                                                                 Live
@@ -1151,14 +1252,14 @@ const AppointmentsPage = () => {
 
 
 
-                                                        {appointment.status === "confirmed" && getCallStatus(appointment) === "upcoming" && (
+                                                        {isConfirmedLevelStatus(appointment.status) && getCallStatus(appointment) === "upcoming" && (
                                                             <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-100 text-yellow-700 text-xs rounded-full animate-pulse">
                                                                 <span className="w-1.5 h-1.5 bg-yellow-500 rounded-full"></span>
                                                                 Upcoming
                                                             </span>
                                                         )}
 
-                                                        {appointment.status === "confirmed" && getCallStatus(appointment) === "ended" && (
+                                                        {isConfirmedLevelStatus(appointment.status) && getCallStatus(appointment) === "ended" && (
                                                             <div className="mt-2 flex items-center gap-2">
                                                                 <span className="inline-flex items-center px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded-full">
                                                                     Prescription Not Filled
@@ -1185,7 +1286,7 @@ const AppointmentsPage = () => {
 
                                                             {
                                                             canTakeAction &&
-                                                             appointment?.status === 'confirmed' && (
+                                                             isConfirmedLevelStatus(appointment?.status) && (
                                                                 <>
                                                                     <button
                                                                         onClick={() => {
@@ -1226,9 +1327,12 @@ const AppointmentsPage = () => {
                                 currentPage={currentPage}
                                 totalPages={totalPages}
                                 itemsPerPage={itemsPerPage}
-                                totalItems={totalItems}
+                                totalItems={sortedAppointments.length}
                                 onPageChange={setCurrentPage}
-                                onItemsPerPageChange={setItemsPerPage}
+                                onItemsPerPageChange={(nextItemsPerPage) => {
+                                    setItemsPerPage(nextItemsPerPage);
+                                    setCurrentPage(1);
+                                }}
                             />
                         </>
                     )}

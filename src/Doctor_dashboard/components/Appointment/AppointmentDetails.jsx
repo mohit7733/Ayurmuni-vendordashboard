@@ -174,6 +174,154 @@ const isPrescriptionStillEditable = (record) => {
     return true;
 };
 
+const PRESCRIPTION_DRAFT_PREFIX = 'ayurmuni_prescription_draft_';
+
+const EMPTY_PRESCRIPTION_FORM = {
+    symptom_description: '',
+    history_of_past_illness: '',
+    surgical_history: '',
+    allergies: '',
+    family_history: '',
+    gynaecological: '',
+    personal_history: '',
+    clinical_notes: '',
+    diagnosis: '',
+    prescriptions: [],
+    follow_up: { schedule: false, date: '', reason: '' },
+    dos: '',
+    donts: '',
+};
+
+const EMPTY_NEW_MED = {
+    medicine_name: '',
+    medicinedata: '',
+    medicine: '',
+    dosage: '',
+    frequency: '',
+    duration: '',
+    quantity: 1,
+    instruction: '',
+};
+
+const getPrescriptionDraftKey = (appointmentId) =>
+    appointmentId ? `${PRESCRIPTION_DRAFT_PREFIX}${appointmentId}` : null;
+
+const loadPrescriptionDraft = (appointmentId) => {
+    const key = getPrescriptionDraftKey(appointmentId);
+    if (!key) return null;
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+        return null;
+    }
+};
+
+const savePrescriptionDraft = (appointmentId, draft) => {
+    const key = getPrescriptionDraftKey(appointmentId);
+    if (!key) return;
+    try {
+        localStorage.setItem(key, JSON.stringify(draft));
+    } catch {
+        // Ignore quota / private-mode write failures.
+    }
+};
+
+const clearPrescriptionDraft = (appointmentId) => {
+    const key = getPrescriptionDraftKey(appointmentId);
+    if (!key) return;
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Ignore storage access failures.
+    }
+};
+
+const normalizePrescriptionForm = (formData = {}) => ({
+    ...EMPTY_PRESCRIPTION_FORM,
+    ...formData,
+    prescriptions: Array.isArray(formData?.prescriptions) ? formData.prescriptions : [],
+    follow_up: {
+        ...EMPTY_PRESCRIPTION_FORM.follow_up,
+        ...(formData?.follow_up || {}),
+    },
+});
+
+const getPackageId = (pkg) => {
+    if (!pkg) return null;
+    if (typeof pkg === 'string' || typeof pkg === 'number') return String(pkg);
+    return pkg.package_id || pkg.package || pkg.id || null;
+};
+
+const extractPackageCatalog = (response) => {
+    const payload = response?.data?.data || response?.data || {};
+    if (Array.isArray(payload?.results)) return payload.results;
+    if (Array.isArray(payload)) return payload;
+    return [];
+};
+
+const normalizePrescribedPackages = (record) => {
+    const raw = record?.prescribe_package
+        ?? record?.prescribed_packages
+        ?? record?.package_prescribed;
+    if (!raw) return [];
+    const list = Array.isArray(raw) ? raw : [raw];
+    return list
+        .map((item) => {
+            if (!item) return null;
+            if (typeof item === 'string' || typeof item === 'number') {
+                return { id: String(item) };
+            }
+            const id = getPackageId(item);
+            return id ? { ...item, id } : item;
+        })
+        .filter(Boolean);
+};
+
+const hasPrescriptionDraftContent = ({
+    formData,
+    selecteddietplan,
+    selectedPackage,
+    newMed,
+    editingPrescriptionId,
+} = {}) => {
+    if (editingPrescriptionId) return true;
+    if (selecteddietplan) return true;
+    if (selectedPackage) return true;
+
+    const data = formData || {};
+    const textFields = [
+        'symptom_description',
+        'history_of_past_illness',
+        'surgical_history',
+        'allergies',
+        'family_history',
+        'gynaecological',
+        'personal_history',
+        'clinical_notes',
+        'diagnosis',
+        'dos',
+        'donts',
+    ];
+    if (textFields.some((field) => String(data[field] || '').trim())) return true;
+    if (Array.isArray(data.prescriptions) && data.prescriptions.length > 0) return true;
+    if (data.follow_up?.schedule || data.follow_up?.date || String(data.follow_up?.reason || '').trim()) {
+        return true;
+    }
+
+    const med = newMed || {};
+    return Boolean(
+        String(med.medicine_name || '').trim() ||
+        med.medicine ||
+        String(med.dosage || '').trim() ||
+        String(med.frequency || '').trim() ||
+        String(med.duration || '').trim() ||
+        String(med.instruction || '').trim()
+    );
+};
+
 const calculateAge = (dob) => {
     if (!dob) return 'N/A';
     const today = new Date(), b = new Date(dob);
@@ -447,7 +595,7 @@ const VitalsCard = ({ vitals }) => {
 };
 
 // Prescription Template Component for PDF
-const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, patient, date, dietPlans = [] }, ref) => {
+const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, patient, date, dietPlans = [], packages = [] }, ref) => {
     const calculateAge = (dob) => {
         if (!dob) return 'N/A';
         return new Date().getFullYear() - new Date(dob).getFullYear();
@@ -723,6 +871,42 @@ const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, 
                                         {diet.meals_per_day != null && diet.meals_per_day !== '' && (
                                             <span className="inline-block bg-sky-100 text-sky-800 text-xs font-medium px-2.5 py-0.5 rounded">
                                                 {diet.meals_per_day} meals/day
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* PACKAGES */}
+                {(packages || []).length > 0 && (
+                    <div className="mb-8">
+                        <div className="flex items-center gap-3 mb-5">
+                            <div className="w-10 h-10 bg-[#0D614E] rounded-lg flex items-center justify-center">
+                                <Package className="w-5 h-5 text-white" />
+                            </div>
+                            <h3 className="text-xl font-bold text-gray-900">Package Prescribed</h3>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3">
+                            {(packages || []).map((pkg) => (
+                                <div key={getPackageId(pkg) || pkg.name} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-start justify-between gap-4">
+                                    <div>
+                                        <p className="font-semibold text-gray-900">{pkg.name || 'Unnamed package'}</p>
+                                        <p className="text-sm text-gray-600 mt-1">
+                                            {pkg.category_name || 'Prescribed with this consultation'}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 justify-end">
+                                        {pkg.validity_days != null && pkg.validity_days !== '' && (
+                                            <span className="inline-block bg-emerald-100 text-emerald-800 text-xs font-medium px-2.5 py-0.5 rounded">
+                                                {pkg.validity_days} days
+                                            </span>
+                                        )}
+                                        {(pkg.selling_price || pkg.fees?.selling_price) && (
+                                            <span className="inline-block bg-sky-100 text-sky-800 text-xs font-medium px-2.5 py-0.5 rounded">
+                                                ₹{pkg.selling_price || pkg.fees?.selling_price}
                                             </span>
                                         )}
                                     </div>
@@ -1014,37 +1198,27 @@ const AppointmentDetail = ({ videodetails }) => {
     const invoiceRef = useRef();
 
     // Form state
-    const [formData, setFormData] = useState({
-        symptom_description: '',
-        history_of_past_illness: '',
-        surgical_history: '',
-        allergies: '',
-        family_history: '',
-        gynaecological: '',
-        personal_history: '',
-        clinical_notes: '',
-        diagnosis: '',
-        prescriptions: [],
-        follow_up: { schedule: false, date: '', reason: '' },
-        dos: "",
-        donts: ""
-    });
+    const [formData, setFormData] = useState(() => normalizePrescriptionForm());
+    const skipDraftSaveRef = useRef(true);
+    const draftStateRef = useRef({});
+    const [draftRestored, setDraftRestored] = useState(false);
 
     const [selecteddietplan, setSelecteddietplan] = useState(null);
     const [originalPrescribedDiet, setOriginalPrescribedDiet] = useState(null);
     const [dietSearchQuery, setDietSearchQuery] = useState("");
     const dietDropdownRef = useRef(null);
 
-    const [newMed, setNewMed] = useState({
-        medicine_name: '',
-        medicinedata: "",
-        medicine: "",
-        dosage: '',
-        frequency: '',
-        duration: '',
-        quantity: 1,
-        instruction: ''
-    });
+    const [selectedPackage, setSelectedPackage] = useState(null);
+    const [packageSearchQuery, setPackageSearchQuery] = useState("");
+    const [packageCatalog, setPackageCatalog] = useState([]);
+    const [packageLoading, setPackageLoading] = useState(false);
+    const [showDropdownPackage, setShowDropdownPackage] = useState(false);
+    const packageDropdownRef = useRef(null);
+    const packageSearchTimeout = useRef(null);
+    const packageSearchRequestId = useRef(0);
+    const fullPackageCatalogRef = useRef([]);
+
+    const [newMed, setNewMed] = useState({ ...EMPTY_NEW_MED });
 
 
     const [documents, setDocuments] = useState([]);
@@ -1085,6 +1259,145 @@ const AppointmentDetail = ({ videodetails }) => {
     }, [appointmentId]);
 
     useEffect(() => {
+        skipDraftSaveRef.current = true;
+        const draft = loadPrescriptionDraft(appointmentId);
+        if (draft && hasPrescriptionDraftContent(draft)) {
+            setFormData(normalizePrescriptionForm(draft.formData));
+            setSelecteddietplan(draft.selecteddietplan || null);
+            setOriginalPrescribedDiet(draft.originalPrescribedDiet || null);
+            setDietSearchQuery(draft.dietSearchQuery || '');
+            setSelectedPackage(draft.selectedPackage || null);
+            setPackageSearchQuery(draft.packageSearchQuery || '');
+            setEditingPrescriptionId(draft.editingPrescriptionId || null);
+            setEditingAppointmentId(draft.editingAppointmentId || null);
+            setEditingPrescriptionStatus(draft.editingPrescriptionStatus || 'sent');
+            setOriginalPrescriptionItems(Array.isArray(draft.originalPrescriptionItems) ? draft.originalPrescriptionItems : []);
+            setNewMed({ ...EMPTY_NEW_MED, ...(draft.newMed || {}) });
+            setSearch(draft.search || '');
+            setShowAddMed(Boolean(draft.showAddMed));
+            setDraftRestored(true);
+        } else {
+            setFormData(normalizePrescriptionForm());
+            setSelecteddietplan(null);
+            setOriginalPrescribedDiet(null);
+            setDietSearchQuery('');
+            setSelectedPackage(null);
+            setPackageSearchQuery('');
+            setEditingPrescriptionId(null);
+            setEditingAppointmentId(null);
+            setEditingPrescriptionStatus('sent');
+            setOriginalPrescriptionItems([]);
+            setNewMed({ ...EMPTY_NEW_MED });
+            setSearch('');
+            setShowAddMed(false);
+            setDraftRestored(false);
+        }
+    }, [appointmentId]);
+
+    useEffect(() => {
+        if (!appointmentId) return undefined;
+        if (skipDraftSaveRef.current) {
+            skipDraftSaveRef.current = false;
+            return undefined;
+        }
+
+        const draftPayload = {
+            formData,
+            selecteddietplan,
+            originalPrescribedDiet,
+            dietSearchQuery,
+            selectedPackage,
+            packageSearchQuery,
+            editingPrescriptionId,
+            editingAppointmentId,
+            editingPrescriptionStatus,
+            originalPrescriptionItems,
+            newMed,
+            search,
+            showAddMed,
+            savedAt: Date.now(),
+        };
+
+        draftStateRef.current = draftPayload;
+
+        if (hasPrescriptionDraftContent(draftPayload)) {
+            savePrescriptionDraft(appointmentId, draftPayload);
+        } else {
+            clearPrescriptionDraft(appointmentId);
+            setDraftRestored(false);
+        }
+
+        return undefined;
+    }, [
+        appointmentId,
+        formData,
+        selecteddietplan,
+        originalPrescribedDiet,
+        dietSearchQuery,
+        selectedPackage,
+        packageSearchQuery,
+        editingPrescriptionId,
+        editingAppointmentId,
+        editingPrescriptionStatus,
+        originalPrescriptionItems,
+        newMed,
+        search,
+        showAddMed,
+    ]);
+
+    useEffect(() => {
+        draftStateRef.current = {
+            formData,
+            selecteddietplan,
+            originalPrescribedDiet,
+            dietSearchQuery,
+            selectedPackage,
+            packageSearchQuery,
+            editingPrescriptionId,
+            editingAppointmentId,
+            editingPrescriptionStatus,
+            originalPrescriptionItems,
+            newMed,
+            search,
+            showAddMed,
+            savedAt: Date.now(),
+        };
+    }, [
+        formData,
+        selecteddietplan,
+        originalPrescribedDiet,
+        dietSearchQuery,
+        selectedPackage,
+        packageSearchQuery,
+        editingPrescriptionId,
+        editingAppointmentId,
+        editingPrescriptionStatus,
+        originalPrescriptionItems,
+        newMed,
+        search,
+        showAddMed,
+    ]);
+
+    useEffect(() => {
+        const persistDraft = () => {
+            if (!appointmentId) return;
+            const draftPayload = draftStateRef.current || {};
+            if (hasPrescriptionDraftContent(draftPayload)) {
+                savePrescriptionDraft(appointmentId, {
+                    ...draftPayload,
+                    savedAt: Date.now(),
+                });
+            }
+        };
+
+        window.addEventListener('pagehide', persistDraft);
+        return () => {
+            persistDraft();
+            window.removeEventListener('pagehide', persistDraft);
+        };
+    }, [appointmentId]);
+
+    useEffect(() => {
         const end = getSlotDateTime(appointment?.appointment_date, appointment?.end_time);
         if (!end) return undefined;
         const delay = end.getTime() - Date.now();
@@ -1098,10 +1411,31 @@ const AppointmentDetail = ({ videodetails }) => {
             if (dietDropdownRef.current && !dietDropdownRef.current.contains(event.target)) {
                 setShowDropdowndiet(false);
             }
+            if (packageDropdownRef.current && !packageDropdownRef.current.contains(event.target)) {
+                setShowDropdownPackage(false);
+            }
         };
         document.addEventListener("mousedown", handleClickOutside);
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
+
+    useEffect(() => {
+        if (activeTab === 'prescription') {
+            fetchPackageCatalog();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab]);
+
+    useEffect(() => {
+        const catalog = fullPackageCatalogRef.current.length ? fullPackageCatalogRef.current : packageCatalog;
+        if (!selectedPackage || selectedPackage.name || catalog.length === 0) return;
+        const hydrated = hydrateSelectedPackage(selectedPackage, catalog);
+        if (hydrated?.name) {
+            setSelectedPackage(hydrated);
+            setPackageSearchQuery(hydrated.name || '');
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [packageCatalog, selectedPackage]);
 
 
 
@@ -1285,6 +1619,54 @@ const AppointmentDetail = ({ videodetails }) => {
         }, 500);
     };
 
+    const fetchPackageCatalog = async (search = "") => {
+        const keyword = String(search || "").trim();
+        const requestId = ++packageSearchRequestId.current;
+        try {
+            setPackageLoading(true);
+            const res = await doctorService.getDoctorPackageCatalog(keyword);
+            if (requestId !== packageSearchRequestId.current) {
+                return [];
+            }
+            const results = extractPackageCatalog(res);
+            setPackageCatalog(results);
+            if (!keyword) {
+                fullPackageCatalogRef.current = results;
+            }
+            return results;
+        } catch (error) {
+            if (requestId !== packageSearchRequestId.current) {
+                return [];
+            }
+            console.error("Package catalog search failed:", {
+                search: keyword,
+                error,
+            });
+            setPackageCatalog([]);
+            toast.error(error?.message || error?.response?.data?.message || 'Failed to load packages');
+            return [];
+        } finally {
+            if (requestId === packageSearchRequestId.current) {
+                setPackageLoading(false);
+            }
+        }
+    };
+
+    const searchPackages = (keyword) => {
+        clearTimeout(packageSearchTimeout.current);
+        packageSearchTimeout.current = setTimeout(() => {
+            fetchPackageCatalog(keyword);
+        }, 400);
+    };
+
+    const hydrateSelectedPackage = (pkg, catalog = fullPackageCatalogRef.current.length ? fullPackageCatalogRef.current : packageCatalog) => {
+        if (!pkg) return null;
+        const packageId = getPackageId(pkg);
+        if (!packageId) return pkg;
+        const match = (catalog || []).find((item) => String(item.id) === String(packageId));
+        return match ? { ...pkg, ...match } : pkg;
+    };
+
 
 
     const getStatusColor = (status) => {
@@ -1349,25 +1731,7 @@ const AppointmentDetail = ({ videodetails }) => {
         }
     };
 
-    const getEmptyPrescriptionForm = () => ({
-        symptom_description: "",
-        history_of_past_illness: "",
-        surgical_history: "",
-        allergies: "",
-        family_history: "",
-        clinical_notes: "",
-        diagnosis: "",
-        prescriptions: [],
-        gynaecological: "",
-        personal_history: "",
-        follow_up: {
-            schedule: false,
-            date: "",
-            reason: "",
-        },
-        dos: "",
-        donts: "",
-    });
+    const getEmptyPrescriptionForm = () => normalizePrescriptionForm();
 
     const convertArrayToBulletText = (items) => {
         if (!items) return "";
@@ -1439,6 +1803,10 @@ const AppointmentDetail = ({ videodetails }) => {
                 : null;
             setSelecteddietplan(mappedDiet);
             setOriginalPrescribedDiet(mappedDiet);
+            const prescribedPackages = normalizePrescribedPackages(record);
+            const firstPackage = prescribedPackages[0] || null;
+            setSelectedPackage(hydrateSelectedPackage(firstPackage));
+            setPackageSearchQuery(firstPackage?.name || '');
             setEditingPrescriptionId(record?.id || null);
             setEditingAppointmentId(record?.appointment_id || record?.appointment || appointment?.id || null);
             setEditingPrescriptionStatus(record?.status || "sent");
@@ -1462,8 +1830,16 @@ const AppointmentDetail = ({ videodetails }) => {
         setSelecteddietplan(null);
         setOriginalPrescribedDiet(null);
         setDietSearchQuery("");
+        setSelectedPackage(null);
+        setPackageSearchQuery("");
+        setShowDropdownPackage(false);
         setShowAddMed(false);
         setEditingPrescription(null);
+        setNewMed({ ...EMPTY_NEW_MED });
+        setSearch("");
+        setDraftRestored(false);
+        draftStateRef.current = {};
+        clearPrescriptionDraft(appointmentId);
         setActiveTab("history");
     };
 
@@ -1554,6 +1930,11 @@ const AppointmentDetail = ({ videodetails }) => {
 
     const getDietPlanId = (diet) => diet?.diet_plan_id || diet?.diet_plan || diet?.id || null;
 
+    const getPrescribePackagePayload = () => {
+        const packageId = getPackageId(selectedPackage);
+        return packageId ? [packageId] : [];
+    };
+
     const getDietAdditionalNotes = (diet) => {
         if (Array.isArray(diet?.additional_notes)) {
             return diet.additional_notes.filter(Boolean);
@@ -1587,6 +1968,7 @@ const AppointmentDetail = ({ videodetails }) => {
                 gynaecological: formData.gynaecological,
                 status: editingPrescriptionStatus || "sent",
                 prescription_items: prescriptionItems,
+                prescribe_package: getPrescribePackagePayload(),
             }
             : {
                 id: Date.now().toString(),
@@ -1603,7 +1985,8 @@ const AppointmentDetail = ({ videodetails }) => {
                 prescription_items: prescriptionItems,
                 follow_up: formData.follow_up,
                 dos: convertBulletTextToArray(formData?.dos),
-                donts: convertBulletTextToArray(formData?.donts)
+                donts: convertBulletTextToArray(formData?.donts),
+                prescribe_package: getPrescribePackagePayload(),
             };
 
         const dietAppointmentId = isEditing
@@ -1719,6 +2102,15 @@ const AppointmentDetail = ({ videodetails }) => {
                 setSelecteddietplan(null);
                 setOriginalPrescribedDiet(null);
                 setDietSearchQuery("");
+                setSelectedPackage(null);
+                setPackageSearchQuery("");
+                setShowDropdownPackage(false);
+                setNewMed({ ...EMPTY_NEW_MED });
+                setSearch("");
+                setShowAddMed(false);
+                setDraftRestored(false);
+                draftStateRef.current = {};
+                clearPrescriptionDraft(appointmentId);
 
                 fetchAppointmentDetails();
                 setActiveTab("history");
@@ -2117,6 +2509,20 @@ const AppointmentDetail = ({ videodetails }) => {
                                         // || appointment?.status == "completed"
                                         ?
                                         <div className="space-y-6">
+                                            {draftRestored && (
+                                                <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50">
+                                                    <p className="text-sm font-medium text-amber-800">
+                                                        Unsaved prescription draft restored for this appointment.
+                                                    </p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDraftRestored(false)}
+                                                        className="text-xs font-semibold text-amber-700 hover:text-amber-900"
+                                                    >
+                                                        Dismiss
+                                                    </button>
+                                                </div>
+                                            )}
                                             {editingPrescriptionId && (
                                                 <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50">
                                                     <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
@@ -2206,7 +2612,7 @@ const AppointmentDetail = ({ videodetails }) => {
                                             </div>
 
                                             {/* Surgical History */}
-                                            <div className="space-y-2">
+                                            {/* <div className="space-y-2">
                                                 <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                                                     <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
                                                     Surgical History
@@ -2218,7 +2624,7 @@ const AppointmentDetail = ({ videodetails }) => {
                                                     placeholder="Previous surgeries..."
                                                     className="w-full px-4 py-3 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none transition-all"
                                                 />
-                                            </div>
+                                            </div> */}
 
                                             {/* Allergies */}
                                             <div className="space-y-2">
@@ -3278,6 +3684,297 @@ const AppointmentDetail = ({ videodetails }) => {
                                                 )}
                                             </div>
 
+                                            {/* Package Picker */}
+                                            <div className="space-y-3" ref={packageDropdownRef}>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                                        <Package className="w-3.5 h-3.5 text-emerald-600" />
+                                                        Package Prescribed
+                                                    </label>
+                                                    {selectedPackage && (
+                                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">
+                                                            <CheckCircle2 className="w-3 h-3" />
+                                                            Package selected
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                <div className="relative">
+                                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+                                                    <input
+                                                        type="text"
+                                                        value={packageSearchQuery}
+                                                        placeholder="Search by package name or category..."
+                                                        onFocus={() => {
+                                                            setShowDropdownPackage(true);
+                                                            fetchPackageCatalog(packageSearchQuery);
+                                                        }}
+                                                        onClick={() => {
+                                                            setShowDropdownPackage(true);
+                                                            fetchPackageCatalog(packageSearchQuery);
+                                                        }}
+                                                        onChange={(e) => {
+                                                            const value = e.target.value;
+                                                            setPackageSearchQuery(value);
+                                                            setShowDropdownPackage(true);
+                                                            searchPackages(value);
+                                                        }}
+                                                        className="w-full pl-10 pr-10 py-2.5 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
+                                                    />
+                                                    {packageLoading ? (
+                                                        <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-600 animate-spin" />
+                                                    ) : packageSearchQuery ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setPackageSearchQuery("");
+                                                                setShowDropdownPackage(false);
+                                                                fetchPackageCatalog("");
+                                                            }}
+                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                                                            aria-label="Clear package search"
+                                                        >
+                                                            <X className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    ) : null}
+
+                                                    {showDropdownPackage && (
+                                                        <div className="absolute z-50 w-full mt-1.5 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
+                                                            <div className="px-3 py-2 border-b border-gray-100 bg-gray-50/80 flex items-center justify-between">
+                                                                <p className="text-[11px] font-medium text-gray-500">
+                                                                    {packageLoading
+                                                                        ? "Loading packages…"
+                                                                        : `${(packageCatalog || []).length} package(s) found`}
+                                                                </p>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setShowDropdownPackage(false)}
+                                                                    className="text-[11px] text-gray-400 hover:text-gray-600"
+                                                                >
+                                                                    Close
+                                                                </button>
+                                                            </div>
+
+                                                            <div className="max-h-80 overflow-y-auto">
+                                                                {packageLoading ? (
+                                                                    <div className="flex flex-col items-center justify-center py-10 px-4">
+                                                                        <Loader2 className="w-6 h-6 text-emerald-600 animate-spin mb-2" />
+                                                                        <p className="text-sm text-gray-500">Loading packages…</p>
+                                                                    </div>
+                                                                ) : (packageCatalog || []).length === 0 ? (
+                                                                    <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
+                                                                        <div className="w-12 h-12 rounded-full bg-amber-50 flex items-center justify-center mb-2">
+                                                                            <AlertCircle className="w-6 h-6 text-amber-500" />
+                                                                        </div>
+                                                                        <p className="text-sm font-medium text-gray-800">No packages found</p>
+                                                                        <p className="text-xs text-gray-500 mt-1">Try another package name or category</p>
+                                                                    </div>
+                                                                ) : (
+                                                                    (packageCatalog || []).map((item) => {
+                                                                        const isSelected = String(getPackageId(selectedPackage) || "") === String(item.id);
+                                                                        const includes = item.benefits?.includes || [];
+
+                                                                        return (
+                                                                            <button
+                                                                                type="button"
+                                                                                key={item.id}
+                                                                                onClick={() => {
+                                                                                    setSelectedPackage(item);
+                                                                                    setShowDropdownPackage(false);
+                                                                                    setPackageSearchQuery(item.name || "");
+                                                                                }}
+                                                                                className={`w-full text-left px-3 py-3 border-b border-gray-50 last:border-0 transition-colors ${isSelected
+                                                                                    ? "bg-emerald-50/80"
+                                                                                    : "hover:bg-gray-50"
+                                                                                    }`}
+                                                                            >
+                                                                                <div className="flex gap-3">
+                                                                                    <div className="w-12 h-12 rounded-lg overflow-hidden bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0">
+                                                                                        {item.image_url ? (
+                                                                                            <img
+                                                                                                src={item.image_url}
+                                                                                                alt=""
+                                                                                                className="w-full h-full object-cover"
+                                                                                                onError={(e) => {
+                                                                                                    e.currentTarget.style.display = "none";
+                                                                                                }}
+                                                                                            />
+                                                                                        ) : (
+                                                                                            <Package className="w-5 h-5 text-emerald-500" />
+                                                                                        )}
+                                                                                    </div>
+
+                                                                                    <div className="min-w-0 flex-1">
+                                                                                        <div className="flex items-start justify-between gap-2">
+                                                                                            <div className="min-w-0">
+                                                                                                <p className="text-sm font-semibold text-gray-900 truncate">
+                                                                                                    {item.name || "Unnamed Package"}
+                                                                                                </p>
+                                                                                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500">
+                                                                                                    {item.category_name && (
+                                                                                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-100">
+                                                                                                            {item.category_name}
+                                                                                                        </span>
+                                                                                                    )}
+                                                                                                    {item.validity_days != null && item.validity_days !== '' && (
+                                                                                                        <span className="px-1.5 py-0.5 rounded-md bg-gray-50 text-gray-600 border border-gray-100">
+                                                                                                            {item.validity_days} days
+                                                                                                        </span>
+                                                                                                    )}
+                                                                                                </div>
+                                                                                            </div>
+                                                                                            <div className="flex flex-col items-end gap-1 shrink-0">
+                                                                                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-100">
+                                                                                                    ₹{item.selling_price || item.fees?.selling_price || 0}
+                                                                                                </span>
+                                                                                                {isSelected && (
+                                                                                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                                                                                )}
+                                                                                            </div>
+                                                                                        </div>
+
+                                                                                        {includes.length > 0 && (
+                                                                                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                                                                                {includes.slice(0, 3).map((benefit) => (
+                                                                                                    <span
+                                                                                                        key={benefit}
+                                                                                                        className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-100"
+                                                                                                    >
+                                                                                                        {benefit}
+                                                                                                    </span>
+                                                                                                ))}
+                                                                                                {includes.length > 3 && (
+                                                                                                    <span className="text-[10px] text-gray-400">
+                                                                                                        +{includes.length - 3} more
+                                                                                                    </span>
+                                                                                                )}
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                            </button>
+                                                                        );
+                                                                    })
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {selectedPackage ? (
+                                                    <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 to-white overflow-hidden">
+                                                        <div className="px-3.5 py-2.5 border-b border-emerald-100 flex items-center justify-between gap-2 bg-emerald-50/50">
+                                                            <div className="flex items-center gap-2 min-w-0">
+                                                                <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                                                                    <CheckCircle2 className="w-4 h-4" />
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                                                                        Assigned package
+                                                                    </p>
+                                                                    <p className="text-sm font-semibold text-gray-900 truncate">
+                                                                        {selectedPackage.name || "Unnamed package"}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setSelectedPackage(null);
+                                                                    setPackageSearchQuery("");
+                                                                }}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 rounded-lg border border-transparent hover:border-red-100 transition-colors"
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                                Remove
+                                                            </button>
+                                                        </div>
+
+                                                        <div className="p-3.5 space-y-3">
+                                                            <div className="flex gap-3">
+                                                                <div className="w-16 h-16 rounded-xl overflow-hidden bg-white border border-gray-200 flex items-center justify-center shrink-0">
+                                                                    {selectedPackage.image_url ? (
+                                                                        <img
+                                                                            src={selectedPackage.image_url}
+                                                                            alt=""
+                                                                            className="w-full h-full object-cover"
+                                                                            onError={(e) => {
+                                                                                e.currentTarget.style.display = "none";
+                                                                            }}
+                                                                        />
+                                                                    ) : (
+                                                                        <Package className="w-6 h-6 text-emerald-500" />
+                                                                    )}
+                                                                </div>
+
+                                                                <div className="min-w-0 flex-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                                    <div className="rounded-lg bg-white border border-gray-100 px-2.5 py-2">
+                                                                        <p className="text-[10px] uppercase tracking-wide text-gray-400">Category</p>
+                                                                        <p className="text-xs font-semibold text-gray-800 mt-0.5 truncate">
+                                                                            {selectedPackage.category_name || "—"}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg bg-white border border-gray-100 px-2.5 py-2">
+                                                                        <p className="text-[10px] uppercase tracking-wide text-gray-400">Validity</p>
+                                                                        <p className="text-xs font-semibold text-gray-800 mt-0.5 truncate">
+                                                                            {selectedPackage.validity_days != null && selectedPackage.validity_days !== ''
+                                                                                ? `${selectedPackage.validity_days} days`
+                                                                                : "—"}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg bg-white border border-gray-100 px-2.5 py-2">
+                                                                        <p className="text-[10px] uppercase tracking-wide text-gray-400">Price</p>
+                                                                        <p className="text-xs font-semibold text-gray-800 mt-0.5">
+                                                                            ₹{selectedPackage.selling_price || selectedPackage.fees?.selling_price || "—"}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg bg-white border border-gray-100 px-2.5 py-2">
+                                                                        <p className="text-[10px] uppercase tracking-wide text-gray-400">Payable</p>
+                                                                        <p className="text-xs font-semibold text-gray-800 mt-0.5">
+                                                                            ₹{selectedPackage.fees?.total_payable_amount || selectedPackage.selling_price || "—"}
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            {selectedPackage.description && (
+                                                                <p className="text-xs text-gray-600">{selectedPackage.description}</p>
+                                                            )}
+
+                                                            {(selectedPackage.benefits?.includes || []).length > 0 && (
+                                                                <div>
+                                                                    <p className="text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">
+                                                                        Includes
+                                                                    </p>
+                                                                    <div className="flex flex-wrap gap-1.5">
+                                                                        {selectedPackage.benefits.includes.map((benefit) => (
+                                                                            <span
+                                                                                key={benefit}
+                                                                                className="text-[11px] font-medium px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-100"
+                                                                            >
+                                                                                {benefit}
+                                                                            </span>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50/60 px-4 py-4 text-center">
+                                                        <Package className="w-6 h-6 text-gray-300 mx-auto mb-1.5" />
+                                                        <p className="text-sm text-gray-500">No package prescribed yet</p>
+                                                        <p className="text-xs text-gray-400 mt-0.5">
+                                                            Search above and select a package for this patient
+                                                        </p>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            
+
+
+
+
                                             <div className="space-y-2 relative">
                                                 <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                                                     <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
@@ -3739,6 +4436,13 @@ const AppointmentDetail = ({ videodetails }) => {
                                                                                 </span>
                                                                             )}
 
+                                                                            {normalizePrescribedPackages(record).length > 0 && (
+                                                                                <span className="px-4 py-2 rounded-full text-sm font-semibold bg-amber-50 border border-amber-200 text-amber-700 flex items-center gap-2">
+                                                                                    <Package className="w-3.5 h-3.5" />
+                                                                                    {normalizePrescribedPackages(record).length}
+                                                                                </span>
+                                                                            )}
+
                                                                             {/* Status Badge */}
                                                                             <span className={`px-4 py-2 rounded-full text-sm font-semibold border ${getStatusColor(record.status)}`}>
                                                                                 {record.status?.charAt(0).toUpperCase() + record.status?.slice(1) || 'Pending'}
@@ -3892,6 +4596,46 @@ const AppointmentDetail = ({ videodetails }) => {
                                                                                             ))}
                                                                                         </tbody>
                                                                                     </table>
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+
+                                                                        {normalizePrescribedPackages(record).length > 0 && (
+                                                                            <div>
+                                                                                <div className="flex items-center gap-2 mb-4">
+                                                                                    <Package className="w-5 h-5 text-emerald-600" />
+                                                                                    <h4 className="font-bold text-gray-900">Package Prescribed</h4>
+                                                                                </div>
+
+                                                                                <div className="grid grid-cols-1 gap-4">
+                                                                                    {normalizePrescribedPackages(record).map((pkg) => {
+                                                                                        const hydrated = hydrateSelectedPackage(pkg) || pkg;
+                                                                                        return (
+                                                                                            <div key={getPackageId(hydrated) || hydrated.name} className="bg-white border border-emerald-200 rounded-xl p-4 shadow-sm">
+                                                                                                <div className="flex items-start justify-between gap-4">
+                                                                                                    <div className="flex items-start gap-3">
+                                                                                                        <div className="w-10 h-10 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
+                                                                                                            <Package className="w-5 h-5 text-emerald-600" />
+                                                                                                        </div>
+                                                                                                        <div>
+                                                                                                            <h5 className="font-semibold text-gray-900">{hydrated.name || 'Prescribed package'}</h5>
+                                                                                                            <p className="text-sm text-gray-500 mt-1">
+                                                                                                                {hydrated.category_name || 'Assigned with this prescription'}
+                                                                                                            </p>
+                                                                                                        </div>
+                                                                                                    </div>
+                                                                                                    <div className="text-right flex flex-wrap gap-2 justify-end">
+                                                                                                        {hydrated.validity_days != null && hydrated.validity_days !== '' && (
+                                                                                                            <span className="inline-block bg-emerald-100 text-emerald-800 text-xs font-medium px-2.5 py-0.5 rounded">{hydrated.validity_days} days</span>
+                                                                                                        )}
+                                                                                                        {(hydrated.selling_price || hydrated.fees?.selling_price) && (
+                                                                                                            <span className="inline-block bg-sky-100 text-sky-800 text-xs font-medium px-2.5 py-0.5 rounded">₹{hydrated.selling_price || hydrated.fees?.selling_price}</span>
+                                                                                                        )}
+                                                                                                    </div>
+                                                                                                </div>
+                                                                                            </div>
+                                                                                        );
+                                                                                    })}
                                                                                 </div>
                                                                             </div>
                                                                         )}
@@ -4499,6 +5243,7 @@ const AppointmentDetail = ({ videodetails }) => {
                                     patient={patient}
                                     date={new Date()}
                                     dietPlans={selecteddietplan ? [selecteddietplan] : []}
+                                    packages={selectedPackage ? [selectedPackage] : []}
                                 />
                             </div>
                         </div>

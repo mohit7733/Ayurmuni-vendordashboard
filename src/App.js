@@ -41,6 +41,8 @@ const DoctorReviewInsights = lazy(() => import("./Doctor_dashboard/components/Re
 const HelpSupport = lazy(() => import("./Doctor_dashboard/components/HelpSupport/HelpSupport"));
 const DoctorProfile = lazy(() => import("./Doctor_dashboard/components/Profile/Profile"));
 const AppointmentDetail = lazy(() => import("./Doctor_dashboard/components/Appointment/AppointmentDetails"));
+const PanelDiscussionPage = lazy(() => import("./Doctor_dashboard/components/PanelDiscussion/PanelDiscussion"));
+const PanelDiscussionDetails = lazy(() => import("./Doctor_dashboard/components/PanelDiscussion/PanelDiscussionDetails"));
 
 // Lazy Loaded Vendor Pages
 const Login = lazy(() => import("./Vendor_dashboard/Auth/Login"));
@@ -213,6 +215,8 @@ function App() {
                   <Route path="videocall/:consultationId" element={<DoctorVideoCall />} />
                   <Route path="messenger" element={<Messenger />} />
                   <Route path="messenger/:patientId" element={<Messenger />} />
+                  <Route path="panel-discussion" element={<PanelDiscussionPage />} />
+                  <Route path="panel-discussion/:discussionId" element={<PanelDiscussionDetails />} />
 
                   {
                     isdietitian && (
