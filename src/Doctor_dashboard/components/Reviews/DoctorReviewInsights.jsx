@@ -1,5 +1,7 @@
 // DoctorReviews.jsx
 import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import { useNavigate } from "react-router-dom";
+
 import {
   Star,
   StarHalf,
@@ -60,14 +62,14 @@ const StatsCards = memo(({ stats, reviews }) => {
   }, []);
 
 
-// Raman
+  // Raman
 
- const responseRate = stats.total_reviews > 0
-  ? Math.round((stats.replied_reviews / stats.total_reviews) * 100)
-  : 0;
+  const responseRate = stats.total_reviews > 0
+    ? Math.round((stats.replied_reviews / stats.total_reviews) * 100)
+    : 0;
 
-const unansweredCount =stats.total_reviews - stats.replied_reviews;
-// Raman
+  const unansweredCount = stats.total_reviews - stats.replied_reviews;
+  // Raman
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
@@ -152,6 +154,9 @@ const ReviewCard = memo(({
 }) => {
   const isExpanded = expandedReviews.has(review.id);
   const hasReply = !!review.doctor_reply;
+  const navigate = useNavigate();
+
+
 
   const getStatusBadge = useCallback((status, hasReply) => {
     if (status === 'active') {
@@ -194,10 +199,12 @@ const ReviewCard = memo(({
             <div className="flex items-center gap-2 flex-wrap">
               <Link
                 to={`/doctor/patients/patient/${review.patient_id}`}
-                // className="group inline-flex items-center gap-2 px-4 py-1 rounded-xl bg-[#0D614E]  !text-white text-sm font-medium shadow-md transition-all duration-300 hover:shadow-lg hover:scale-105"
+              // className="group inline-flex items-center gap-2 px-4 py-1 rounded-xl bg-[#0D614E]  !text-white text-sm font-medium shadow-md transition-all duration-300 hover:shadow-lg hover:scale-105"
               >
                 {/* <Eye size={16} className="transition-transform duration-300 group-hover:rotate-12" /> */}
-                <span className="font-semibold text-gray-900">{review.reviewer_name}</span>
+                <span className="font-semibold text-gray-900" onClick={e => navigate(`/doctor/patients/patient/${review.patient_id}`)}>
+                  {review.reviewer_name}
+                </span>
               </Link>
 
               <span className="text-xs text-gray-400">•</span>
@@ -205,6 +212,15 @@ const ReviewCard = memo(({
                 {formatDistanceToNow(parseISO(review.created_at), { addSuffix: true })}
               </span>
               {getStatusBadge(review.status, hasReply)}
+              {
+                review.appointment_id && (
+                  <button
+                    onClick={() => navigate(`/doctor/appointments/appointment/${review.appointment_id}`)}
+                    className="text-sm text-emerald-600 hover:text-emerald-700 font-medium"
+                  >
+                    view prescription
+                  </button>
+                )}
             </div>
             <div className="flex items-center gap-1 mt-1">
               {renderStars(review.rating)}
@@ -239,100 +255,100 @@ const ReviewCard = memo(({
 
       {/* Review Content */}
       {/* Raman */}
-{isExpanded && ( <div className="space-y-2">
-{/* Review Text */} <p className="text-gray-700 text-sm">
-{review.review || 'No written review provided.'} </p>
-    {/* Review Images */}
-    {review.image_urls?.length > 0 && (
-        <div className="flex gap-2 mt-2 overflow-x-auto pb-2">
+      {isExpanded && (<div className="space-y-2">
+        {/* Review Text */} <p className="text-gray-700 text-sm">
+          {review.review || 'No written review provided.'} </p>
+        {/* Review Images */}
+        {review.image_urls?.length > 0 && (
+          <div className="flex gap-2 mt-2 overflow-x-auto pb-2">
             {review.image_urls.map((url, idx) => (
-                <div
-                    key={idx}
-                    className="w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 border border-gray-200"
-                >
-                    <img
-                        src={url}
-                        alt={`Review ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                    />
-                </div>
+              <div
+                key={idx}
+                className="w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 border border-gray-200"
+              >
+                <img
+                  src={url}
+                  alt={`Review ${idx + 1}`}
+                  className="w-full h-full object-cover"
+                />
+              </div>
             ))}
-        </div>
-    )}
+          </div>
+        )}
 
-    {/* Doctor's Reply */}
-    {hasReply && (
-        <div className="mt-3 bg-gray-50 rounded-lg p-3 border border-gray-100">
+        {/* Doctor's Reply */}
+        {hasReply && (
+          <div className="mt-3 bg-gray-50 rounded-lg p-3 border border-gray-100">
             <div className="flex items-start gap-2">
-                <div className="bg-emerald-100 p-1.5 rounded-full flex-shrink-0">
-                    <Reply size={12} className="text-emerald-600" />
+              <div className="bg-emerald-100 p-1.5 rounded-full flex-shrink-0">
+                <Reply size={12} className="text-emerald-600" />
+              </div>
+
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-gray-700">
+                    Your Reply
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs text-gray-400">
+                      {review.doctor_reply_at
+                        ? formatDistanceToNow(
+                          parseISO(review.doctor_reply_at),
+                          { addSuffix: true }
+                        )
+                        : ''}
+                    </span>
+
+                    <button
+                      onClick={() => {
+                        setSelectedReview(review);
+                        setReplyText(review.doctor_reply);
+                        setEditingReply(review.id);
+                        setShowReplyModal(true);
+                      }}
+                      className="p-1 text-blue-500 hover:bg-blue-50 rounded transition"
+                      title="Edit reply"
+                    >
+                      <Edit2 size={12} />
+                    </button>
+
+                    <button
+                      onClick={() => handleDeleteReply(review.id)}
+                      className="p-1 text-red-400 hover:bg-red-50 rounded transition"
+                      title="Delete reply"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-gray-700">
-                            Your Reply
-                        </span>
-
-                        <div className="flex items-center gap-1">
-                            <span className="text-xs text-gray-400">
-                                {review.doctor_reply_at
-                                    ? formatDistanceToNow(
-                                          parseISO(review.doctor_reply_at),
-                                          { addSuffix: true }
-                                      )
-                                    : ''}
-                            </span>
-
-                            <button
-                                onClick={() => {
-                                    setSelectedReview(review);
-                                    setReplyText(review.doctor_reply);
-                                    setEditingReply(review.id);
-                                    setShowReplyModal(true);
-                                }}
-                                className="p-1 text-blue-500 hover:bg-blue-50 rounded transition"
-                                title="Edit reply"
-                            >
-                                <Edit2 size={12} />
-                            </button>
-
-                            <button
-                                onClick={() => handleDeleteReply(review.id)}
-                                className="p-1 text-red-400 hover:bg-red-50 rounded transition"
-                                title="Delete reply"
-                            >
-                                <Trash2 size={12} />
-                            </button>
-                        </div>
-                    </div>
-
-                    <p className="text-sm text-gray-700 mt-1">
-                        {review.doctor_reply}
-                    </p>
-                </div>
+                <p className="text-sm text-gray-700 mt-1">
+                  {review.doctor_reply}
+                </p>
+              </div>
             </div>
-        </div>
-    )}
+          </div>
+        )}
 
-    {/* Reply Button */}
-    {!hasReply && review.status === 'active' && (
-        <button
+        {/* Reply Button */}
+        {!hasReply && review.status === 'active' && (
+          <button
             onClick={() => {
-                setSelectedReview(review);
-                setReplyText('');
-                setEditingReply(null);
-                setShowReplyModal(true);
+              setSelectedReview(review);
+              setReplyText('');
+              setEditingReply(null);
+              setShowReplyModal(true);
             }}
             className="mt-3 text-sm text-emerald-600 hover:text-emerald-700 flex items-center gap-1 font-medium"
-        >
+          >
             <MessageCircle size={14} />
             Reply to this review
-        </button>
-    )}
-</div>
-)}
-{/* Raman */}
+          </button>
+        )}
+      </div>
+      )}
+      {/* Raman */}
     </div>
   );
 });

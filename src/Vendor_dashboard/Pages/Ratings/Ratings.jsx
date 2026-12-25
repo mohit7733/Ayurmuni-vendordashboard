@@ -7,6 +7,7 @@ import {
     BadgeCheck,
     BookOpen,
     ChevronRight,
+    Eye,
     Flag,
     MessageSquare,
     MoreVertical,
@@ -266,9 +267,12 @@ function ReviewCard({
     onDeleteReply,
     onReport,
     replyLoading,
+    onViewOrderDetails,
 }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const existingReply = getVendorReply(review);
+
+   
 
     return (
         <article className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm hover:shadow-md transition-all">
@@ -334,8 +338,9 @@ function ReviewCard({
                                             <Reply size={14} /> Edit reply
                                         </button>
                                     )}
+                                    <button type="button" onClick={() => { setMenuOpen(false); onViewOrderDetails(review); }} className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50 flex items-center gap-2 text-blue-600"> <Eye size={14} /> View order</button>
                                     <button type="button" onClick={() => { setMenuOpen(false); onReport(review); }} className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50 flex items-center gap-2 text-red-600">
-                                        <Flag size={14} /> Report review
+                                        <Flag size={14} /> Report review    
                                     </button>
                                 </div>
                             </>
@@ -464,7 +469,7 @@ export default function Ratings() {
                 );
                 setProductOptions(options);
             })
-            .catch(() => {});
+            .catch(() => { });
     }, []);
 
     useEffect(() => {
@@ -573,6 +578,10 @@ export default function Ratings() {
         setShowPendingModal(false);
     };
 
+    const onViewOrderDetails = (review) => {
+        navigate(`/vendor/orders/${review.order_id}`);
+    };
+
     return (
         <DashboardPageShell
             compact
@@ -645,11 +654,10 @@ export default function Ratings() {
                                 key={p.id}
                                 type="button"
                                 onClick={() => { setProductFilter(String(p.id) === productFilter ? "" : String(p.id)); setPage(1); }}
-                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                                    String(p.id) === productFilter
-                                        ? "border-[#0D614E] bg-[#0D614E]/10 text-[#0D614E]"
-                                        : "border-gray-200 bg-gray-50 text-gray-700 hover:border-[#0D614E]/30"
-                                }`}
+                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition ${String(p.id) === productFilter
+                                    ? "border-[#0D614E] bg-[#0D614E]/10 text-[#0D614E]"
+                                    : "border-gray-200 bg-gray-50 text-gray-700 hover:border-[#0D614E]/30"
+                                    }`}
                             >
                                 <span className="max-w-[140px] truncate">{p.name}</span>
                                 <span className="text-gray-400">{p.avg.toFixed(1)}★ · {p.count}</span>
@@ -745,6 +753,7 @@ export default function Ratings() {
                             onDeleteReply={handleDeleteReply}
                             onReport={(r) => setReportModal({ open: true, review: r })}
                             replyLoading={replyLoading}
+                            onViewOrderDetails={onViewOrderDetails}
                         />
                     ))}
                     <PaginationBar
