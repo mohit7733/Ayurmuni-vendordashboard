@@ -1,182 +1,7 @@
-// Isolated Panel Discussion data layer.
-// Real endpoints will be wired here once the API is shared.
-// Until then, preview records follow the shared response shape so the Doctor Dashboard UI can be reviewed.
+import API from "./api";
+import { getApiErrorMessage } from "../utils/apiError";
 
-const PREVIEW_STORAGE_KEY = "ayurmuni_panel_discussion_preview_v2";
-
-const STATUS_VALUES = ["pending", "scheduled", "started", "completed", "cancelled"];
-
-const PREVIEW_DISCUSSIONS = [
-    {
-        is_panel_discussion: true,
-        is_panel_discussion_description: "Discussion about Ayurveda treatment approaches for chronic lifestyle disorders.",
-        panel_discussion_id: "pd-1001",
-        initiated_by: "doctor_uuid_anita",
-        doctor_name: "Dr. Anita Sharma",
-        specialization: "Kayachikitsa",
-        interested_doctors: [
-            { doctor_id: "doctor_uuid_1", doctor_name: "Dr. Rahul Mehta", specialization: "Panchakarma", interest_status: "interested", interested_at: "2026-12-20T09:15:00Z" },
-            { doctor_id: "doctor_uuid_2", doctor_name: "Dr. Priya Nair", specialization: "Dravyaguna", interest_status: "not_interested", interested_at: null },
-        ],
-        selected_doctors: [],
-        panel_discussion_status: "pending",
-        meeting_date: null,
-        meeting_time: null,
-        meeting_link: null,
-        last_result: {
-            discussion_points: [],
-            key_outcomes: [],
-            recommendations: [],
-            end_points: [],
-            created_by: null,
-            created_at: null,
-        },
-        completed_by: null,
-        completed_at: null,
-        created_at: "2026-12-18T08:00:00Z",
-        updated_at: "2026-12-20T09:15:00Z",
-    },
-    {
-        is_panel_discussion: true,
-        is_panel_discussion_description: "Panel on integrating Panchakarma protocols with modern diagnostic support.",
-        panel_discussion_id: "pd-1002",
-        initiated_by: "doctor_uuid_vikram",
-        doctor_name: "Dr. Vikram Joshi",
-        specialization: "Panchakarma",
-        interested_doctors: [
-            { doctor_id: "doctor_uuid_3", doctor_name: "Dr. Meera Iyer", specialization: "Kayachikitsa", interest_status: "interested", interested_at: "2026-12-16T11:00:00Z" },
-            { doctor_id: "doctor_uuid_4", doctor_name: "Dr. Arjun Patel", specialization: "Shalya Tantra", interest_status: "interested", interested_at: "2026-12-16T14:20:00Z" },
-        ],
-        selected_doctors: [
-            { doctor_id: "doctor_uuid_vikram", doctor_name: "Dr. Vikram Joshi", specialization: "Panchakarma" },
-            { doctor_id: "doctor_uuid_3", doctor_name: "Dr. Meera Iyer", specialization: "Kayachikitsa" },
-            { doctor_id: "doctor_uuid_4", doctor_name: "Dr. Arjun Patel", specialization: "Shalya Tantra" },
-        ],
-        panel_discussion_status: "scheduled",
-        meeting_date: "2026-12-28",
-        meeting_time: "16:00",
-        meeting_link: "https://meet.ayurmuni.in/panel-panchakarma",
-        last_result: {
-            discussion_points: [],
-            key_outcomes: [],
-            recommendations: [],
-            end_points: [],
-            created_by: null,
-            created_at: null,
-        },
-        completed_by: null,
-        completed_at: null,
-        created_at: "2026-12-14T07:30:00Z",
-        updated_at: "2026-12-22T10:00:00Z",
-    },
-    {
-        is_panel_discussion: true,
-        is_panel_discussion_description: "Live discussion on seasonal regimen and preventive Ayurveda for urban patients.",
-        panel_discussion_id: "pd-1003",
-        initiated_by: "doctor_uuid_kavya",
-        doctor_name: "Dr. Kavya Reddy",
-        specialization: "Swasthavritta",
-        interested_doctors: [
-            { doctor_id: "doctor_uuid_5", doctor_name: "Dr. Suresh Kumar", specialization: "Kayachikitsa", interest_status: "interested", interested_at: "2026-12-12T08:40:00Z" },
-        ],
-        selected_doctors: [
-            { doctor_id: "doctor_uuid_kavya", doctor_name: "Dr. Kavya Reddy", specialization: "Swasthavritta" },
-            { doctor_id: "doctor_uuid_5", doctor_name: "Dr. Suresh Kumar", specialization: "Kayachikitsa" },
-        ],
-        panel_discussion_status: "started",
-        meeting_date: "2026-12-25",
-        meeting_time: "11:00",
-        meeting_link: "https://meet.ayurmuni.in/panel-seasonal-regimen",
-        last_result: {
-            discussion_points: [],
-            key_outcomes: [],
-            recommendations: [],
-            end_points: [],
-            created_by: null,
-            created_at: null,
-        },
-        completed_by: null,
-        completed_at: null,
-        created_at: "2026-12-10T06:00:00Z",
-        updated_at: "2026-12-25T05:30:00Z",
-    },
-    {
-        is_panel_discussion: true,
-        is_panel_discussion_description: "Completed discussion on evidence-informed use of classical formulations in metabolic care.",
-        panel_discussion_id: "pd-1004",
-        initiated_by: "doctor_uuid_neha",
-        doctor_name: "Dr. Neha Kapoor",
-        specialization: "Dravyaguna",
-        interested_doctors: [
-            { doctor_id: "doctor_uuid_6", doctor_name: "Dr. Amit Verma", specialization: "Kayachikitsa", interest_status: "interested", interested_at: "2026-12-02T10:00:00Z" },
-            { doctor_id: "doctor_uuid_7", doctor_name: "Dr. Sana Qureshi", specialization: "Rasashastra", interest_status: "interested", interested_at: "2026-12-02T12:10:00Z" },
-        ],
-        selected_doctors: [
-            { doctor_id: "doctor_uuid_neha", doctor_name: "Dr. Neha Kapoor", specialization: "Dravyaguna" },
-            { doctor_id: "doctor_uuid_6", doctor_name: "Dr. Amit Verma", specialization: "Kayachikitsa" },
-            { doctor_id: "doctor_uuid_7", doctor_name: "Dr. Sana Qureshi", specialization: "Rasashastra" },
-        ],
-        panel_discussion_status: "completed",
-        meeting_date: "2026-12-12",
-        meeting_time: "15:30",
-        meeting_link: "https://meet.ayurmuni.in/panel-metabolic-care",
-        last_result: {
-            discussion_points: [
-                "Reviewed classical indications for metabolic disorders.",
-                "Compared formulation safety across age groups.",
-                "Discussed follow-up intervals after the first consultation.",
-            ],
-            key_outcomes: [
-                "Agreed on a shared screening checklist before starting formulations.",
-                "Identified cases that need closer lab monitoring.",
-            ],
-            recommendations: [
-                "Record diet, sleep, and activity along with the prescription.",
-                "Schedule a review within 21 days for newly started formulations.",
-            ],
-            end_points: [
-                "Classical formulations can be used with a documented monitoring plan.",
-                "Panel members will share a common patient-education note.",
-            ],
-            created_by: "super_admin",
-            created_at: "2026-12-12T17:10:00Z",
-        },
-        completed_by: "super_admin",
-        completed_at: "2026-12-12T17:10:00Z",
-        created_at: "2026-12-01T09:00:00Z",
-        updated_at: "2026-12-12T17:10:00Z",
-    },
-    {
-        is_panel_discussion: true,
-        is_panel_discussion_description: "Cancelled discussion on collaborative care for post-Panchakarma recovery.",
-        panel_discussion_id: "pd-1005",
-        initiated_by: "doctor_uuid_rohan",
-        doctor_name: "Dr. Rohan Desai",
-        specialization: "Panchakarma",
-        interested_doctors: [
-            { doctor_id: "doctor_uuid_8", doctor_name: "Dr. Lata Menon", specialization: "Kayachikitsa", interest_status: "interested", interested_at: "2026-12-08T09:00:00Z" },
-        ],
-        selected_doctors: [],
-        panel_discussion_status: "cancelled",
-        meeting_date: null,
-        meeting_time: null,
-        meeting_link: null,
-        last_result: {
-            discussion_points: [],
-            key_outcomes: [],
-            recommendations: [],
-            end_points: [],
-            created_by: null,
-            created_at: null,
-        },
-        completed_by: null,
-        completed_at: null,
-        created_at: "2026-12-06T08:00:00Z",
-        updated_at: "2026-12-09T12:00:00Z",
-    },
-];
-
-const delay = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
+const STATUS_VALUES = ["open", "completed", "cancelled"];
 
 const readProfile = () => {
     try {
@@ -200,78 +25,6 @@ export const getCurrentDoctorIdentity = () => {
     };
 };
 
-const ACTIVE_STATUSES = ["pending", "scheduled", "started"];
-
-export const isActivePanelDiscussion = (status) => ACTIVE_STATUSES.includes(String(status || "").toLowerCase());
-
-export const isMyPanelDiscussion = (discussion, currentDoctor = getCurrentDoctorIdentity()) => {
-    const doctorId = String(currentDoctor?.id || "").trim();
-    if (!doctorId) return false;
-    return String(discussion?.initiated_by || "") === doctorId;
-};
-
-const buildMyPreviewDiscussion = () => {
-    const currentDoctor = getCurrentDoctorIdentity();
-    const doctorId = currentDoctor.id || "current_doctor";
-    return {
-        is_panel_discussion: true,
-        is_panel_discussion_description: "Active discussion on practical Ayurveda protocols for follow-up care after consultation.",
-        panel_discussion_id: "pd-mine-1000",
-        initiated_by: doctorId,
-        doctor_name: currentDoctor.name,
-        specialization: currentDoctor.specialization || "Ayurveda",
-        interested_doctors: [
-            { doctor_id: "doctor_uuid_1", doctor_name: "Dr. Rahul Mehta", specialization: "Panchakarma", interest_status: "interested", interested_at: "2026-12-21T09:15:00Z" },
-            { doctor_id: "doctor_uuid_3", doctor_name: "Dr. Meera Iyer", specialization: "Kayachikitsa", interest_status: "interested", interested_at: "2026-12-21T11:40:00Z" },
-        ],
-        selected_doctors: [
-            { doctor_id: doctorId, doctor_name: currentDoctor.name, specialization: currentDoctor.specialization || "Ayurveda" },
-            { doctor_id: "doctor_uuid_1", doctor_name: "Dr. Rahul Mehta", specialization: "Panchakarma" },
-            { doctor_id: "doctor_uuid_3", doctor_name: "Dr. Meera Iyer", specialization: "Kayachikitsa" },
-        ],
-        panel_discussion_status: "started",
-        meeting_date: "2026-12-25",
-        meeting_time: "12:00",
-        meeting_link: "https://meet.ayurmuni.in/panel-my-discussion",
-        last_result: {
-            discussion_points: [],
-            key_outcomes: [],
-            recommendations: [],
-            end_points: [],
-            created_by: null,
-            created_at: null,
-        },
-        completed_by: null,
-        completed_at: null,
-        created_at: "2026-12-19T08:00:00Z",
-        updated_at: "2026-12-25T06:00:00Z",
-    };
-};
-
-const ensureMyPreviewDiscussion = (items) => {
-    const currentDoctor = getCurrentDoctorIdentity();
-    const doctorId = currentDoctor.id || "current_doctor";
-    const hasMine = items.some((item) => String(item.initiated_by) === String(doctorId));
-    if (hasMine) return items;
-    return [buildMyPreviewDiscussion(), ...items];
-};
-
-const readPreviewStore = () => {
-    try {
-        const stored = JSON.parse(sessionStorage.getItem(PREVIEW_STORAGE_KEY) || "null");
-        if (Array.isArray(stored) && stored.length) return ensureMyPreviewDiscussion(stored);
-    } catch {
-        // ignore malformed preview cache
-    }
-    return ensureMyPreviewDiscussion(
-        PREVIEW_DISCUSSIONS.map((item) => ({ ...item, interested_doctors: [...(item.interested_doctors || [])] }))
-    );
-};
-
-const writePreviewStore = (items) => {
-    sessionStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(items));
-};
-
 const asList = (value) => (Array.isArray(value) ? value : []);
 
 const toTextList = (value) =>
@@ -285,157 +38,264 @@ const toTextList = (value) =>
         })
         .filter(Boolean);
 
-const pickSpecialization = (record) => {
-    if (Array.isArray(record?.specializations) && record.specializations.length) {
-        return record.specializations.filter(Boolean).join(", ");
+const pickDoctor = (value) => {
+    if (!value) return { id: "", name: "Doctor" };
+    if (typeof value === "string" || typeof value === "number") {
+        return { id: String(value), name: "Doctor" };
     }
-    return record?.specialization || record?.speciality || record?.doctor_specialization || "";
-};
-
-const pickDoctorName = (record) => {
-    if (record?.doctor_name) return record.doctor_name;
-    if (record?.name) return record.name;
-    const fullName = `${record?.first_name || ""} ${record?.last_name || ""}`.trim();
-    return fullName || "Doctor";
-};
-
-const normalizeDoctor = (doctor) => ({
-    doctor_id: doctor?.doctor_id || doctor?.id || "",
-    doctor_name: pickDoctorName(doctor),
-    specialization: pickSpecialization(doctor),
-    interest_status: doctor?.interest_status || "",
-    interested_at: doctor?.interested_at || null,
-});
-
-export const normalizePanelDiscussion = (record = {}) => {
-    const lastResult = record.last_result || {};
-    const status = String(record.panel_discussion_status || record.status || "pending").toLowerCase();
+    const fullName = `${value.first_name || ""} ${value.last_name || ""}`.trim();
     return {
-        is_panel_discussion: Boolean(record.is_panel_discussion),
-        is_panel_discussion_description: record.is_panel_discussion_description || record.description || "",
-        panel_discussion_id: record.panel_discussion_id || record.id || "",
-        initiated_by: record.initiated_by || record.doctor_id || "",
-        doctor_name: pickDoctorName(record),
-        specialization: pickSpecialization(record),
-        interested_doctors: asList(record.interested_doctors).map(normalizeDoctor),
-        selected_doctors: asList(record.selected_doctors || record.scheduled_doctors).map(normalizeDoctor),
-        panel_discussion_status: STATUS_VALUES.includes(status) ? status : "pending",
-        meeting_date: record.meeting_date || record.scheduled_date || null,
-        meeting_time: record.meeting_time || record.scheduled_time || null,
-        meeting_link: record.meeting_link || record.meeting_url || record.join_link || null,
-        last_result: {
-            discussion_points: toTextList(lastResult.discussion_points),
-            key_outcomes: toTextList(lastResult.key_outcomes),
-            recommendations: toTextList(lastResult.recommendations),
-            end_points: toTextList(lastResult.end_points || lastResult.final_conclusions || lastResult.conclusions),
-            created_by: lastResult.created_by || null,
-            created_at: lastResult.created_at || null,
-        },
-        completed_by: record.completed_by || null,
-        completed_at: record.completed_at || null,
+        id: String(value.id || value.doctor_id || value.user || "").trim(),
+        name: value.name || value.doctor_name || (fullName ? `Dr. ${fullName}` : "Doctor"),
+    };
+};
+
+const buildQuery = (params = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+        if (value === undefined || value === null || value === "") return;
+        query.set(key, String(value));
+    });
+    const serialized = query.toString();
+    return serialized ? `?${serialized}` : "";
+};
+
+const unwrapBody = (response) => response?.data ?? response ?? {};
+
+export const unwrapPaginated = (response) => {
+    const body = unwrapBody(response);
+    const nested = body?.data;
+    const items = Array.isArray(nested)
+        ? nested
+        : Array.isArray(nested?.results)
+            ? nested.results
+            : Array.isArray(nested?.data)
+                ? nested.data
+                : Array.isArray(body?.results)
+                    ? body.results
+                    : [];
+    return {
+        items,
+        count: body?.count ?? nested?.count ?? items.length,
+        next: body?.next ?? nested?.next ?? null,
+        previous: body?.previous ?? nested?.previous ?? null,
+        message: body?.message || "",
+        body,
+    };
+};
+
+export const unwrapItem = (response) => {
+    const body = unwrapBody(response);
+    const data = body?.data ?? body;
+    if (Array.isArray(data)) return data[0] || null;
+    if (data && typeof data === "object") {
+        if (data.panel_discussion && typeof data.panel_discussion === "object") return data.panel_discussion;
+        if (data.discussion && typeof data.discussion === "object") return data.discussion;
+        return data;
+    }
+    return null;
+};
+
+export const normalizeDiscussionRecord = (record = {}) => {
+    if (!record || typeof record !== "object") return null;
+    const recordedBy = pickDoctor(record.recorded_by || record.created_by);
+    return {
+        id: record.id || record.record_id || "",
+        panel_discussion_id: record.panel_discussion_id || record.panel_discussion || "",
+        recorded_by: recordedBy,
+        discussed_at: record.discussed_at || record.created_at || null,
+        summary: record.summary || "",
+        discussion_points: toTextList(record.discussion_points),
+        outcome: record.outcome || "",
         created_at: record.created_at || null,
         updated_at: record.updated_at || null,
     };
 };
 
-const unwrapList = (payload) => {
-    const data = payload?.data?.data ?? payload?.data ?? payload;
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.results)) return data.results;
-    if (Array.isArray(data?.panel_discussions)) return data.panel_discussions;
-    return [];
+export const normalizeInterestRecord = (record = {}) => {
+    const doctor = pickDoctor(
+        record.doctor || {
+            id: record.doctor_id,
+            name: record.doctor_name || record.name,
+            first_name: record.first_name,
+            last_name: record.last_name,
+        }
+    );
+    const interested = record.is_interested;
+    return {
+        id: record.id || doctor.id || "",
+        doctor_id: record.doctor_id || doctor.id || "",
+        doctor_name: record.doctor_name || doctor.name || "Doctor",
+        is_interested: interested === undefined ? true : Boolean(interested),
+        changed_at: record.updated_at || record.changed_at || record.interested_at || record.created_at || null,
+        created_at: record.created_at || null,
+        updated_at: record.updated_at || null,
+    };
+};
+
+export const normalizePanelDiscussion = (record = {}) => {
+    const initiatedBy = pickDoctor(record.initiated_by);
+    const status = String(record.status || record.panel_discussion_status || "open").toLowerCase();
+    const lastDiscussion = record.last_discussion
+        ? normalizeDiscussionRecord(record.last_discussion)
+        : null;
+
+    return {
+        id: record.id || record.panel_discussion_id || "",
+        initiated_by: initiatedBy,
+        appointment_id: String(record.appointment_id || record.appointment?.id || "").trim(),
+        title: record.title || "",
+        description: record.description || record.is_panel_discussion_description || "",
+        status: STATUS_VALUES.includes(status) ? status : "open",
+        outcome: record.outcome || "",
+        cancellation_reason: record.cancellation_reason || "",
+        interested_count: Number(record.interested_count ?? record.interest_count ?? 0) || 0,
+        is_interested: Boolean(record.is_interested),
+        is_initiator: Boolean(record.is_initiator),
+        last_discussion: lastDiscussion,
+        created_at: record.created_at || null,
+        updated_at: record.updated_at || null,
+        raw: record,
+    };
+};
+
+const handleServiceError = (error, customMessage = "") => {
+    const message = getApiErrorMessage(error, customMessage || "An unexpected error occurred");
+    return Promise.reject({
+        message,
+        status: error?.response?.status || error?.status || 500,
+        originalError: error,
+        data: error?.response?.data || error?.data || null,
+        apiToastShown: Boolean(error?.apiToastShown),
+    });
+};
+
+const handleApiCall = async (apiCall, customMessage = "") => {
+    try {
+        return await apiCall();
+    } catch (error) {
+        return handleServiceError(error, customMessage);
+    }
+};
+
+export const isOpenPanelDiscussion = (status) => String(status || "").toLowerCase() === "open";
+
+export const getPanelDiscussionId = (record = {}) => {
+    const nested = record?.panel_discussion;
+    if (nested && typeof nested === "object") {
+        return String(nested.id || nested.panel_discussion_id || "").trim();
+    }
+    return String(
+        record?.panel_discussion_id ||
+        (typeof nested === "string" ? nested : "") ||
+        record?.pd_id ||
+        ""
+    ).trim();
+};
+
+export const hasPanelDiscussion = (record = {}) =>
+    Boolean(record?.is_panel_discussion) || Boolean(getPanelDiscussionId(record));
+
+const getAppointmentIdFromDiscussion = (record = {}) =>
+    String(record.appointment_id || record.appointment?.id || record.raw?.appointment_id || "").trim();
+
+export const listAllPanelDiscussions = async () => {
+    const items = [];
+    let page = 1;
+    while (page <= 10) {
+        const response = await panelDiscussionService.list({ page, page_size: 100 });
+        const parsed = unwrapPaginated(response);
+        items.push(...parsed.items.map(normalizePanelDiscussion));
+        if (!parsed.next) break;
+        page += 1;
+    }
+    return items;
+};
+
+export const getPanelDiscussionIdsByAppointment = async () => {
+    const discussions = await listAllPanelDiscussions();
+    const map = {};
+    discussions.forEach((discussion) => {
+        const appointmentId = getAppointmentIdFromDiscussion(discussion);
+        if (!appointmentId || !discussion.id || map[appointmentId]) return;
+        map[appointmentId] = discussion.id;
+    });
+    return map;
+};
+
+export const findPanelDiscussionIdByAppointmentId = async (appointmentId) => {
+    const id = String(appointmentId || "").trim();
+    if (!id) return "";
+    const map = await getPanelDiscussionIdsByAppointment();
+    return map[id] || "";
 };
 
 export const panelDiscussionService = {
-    list: async () => {
-        await delay();
-        const items = readPreviewStore()
-            .map(normalizePanelDiscussion)
-            .filter((item) => item.is_panel_discussion);
-        return { data: { success: true, data: items } };
-    },
+    list: (params = {}) =>
+        handleApiCall(
+            () => API.get(`/doctors/panel-discussions/${buildQuery(params)}`),
+            "Failed to fetch panel discussions"
+        ),
 
-    getById: async (panelDiscussionId) => {
-        await delay();
-        const item = readPreviewStore()
-            .map(normalizePanelDiscussion)
-            .find((discussion) => discussion.panel_discussion_id === panelDiscussionId);
-        if (!item) {
-            return Promise.reject({ message: "Panel discussion not found", status: 404 });
-        }
-        return { data: { success: true, data: item } };
-    },
+    create: (payload) =>
+        handleApiCall(
+            () => API.post("/doctors/panel-discussions/", payload),
+            "Failed to create panel discussion"
+        ),
 
-    expressInterest: async (panelDiscussionId) => {
-        await delay();
-        const currentDoctor = getCurrentDoctorIdentity();
-        const items = readPreviewStore();
-        const index = items.findIndex((item) => item.panel_discussion_id === panelDiscussionId);
-        if (index < 0) {
-            return Promise.reject({ message: "Panel discussion not found", status: 404 });
-        }
+    update: (panelDiscussionId, payload) =>
+        handleApiCall(
+            () => API.patch(`/doctors/panel-discussions/${panelDiscussionId}/`, payload),
+            "Failed to update panel discussion"
+        ),
 
-        const discussion = { ...items[index] };
-        const interestedDoctors = asList(discussion.interested_doctors).map((doctor) => ({ ...doctor }));
-        const doctorId = currentDoctor.id || "current_doctor";
-        const existingIndex = interestedDoctors.findIndex((doctor) => String(doctor.doctor_id) === String(doctorId));
-        const interestRecord = {
-            doctor_id: doctorId,
-            doctor_name: currentDoctor.name,
-            specialization: currentDoctor.specialization,
-            interest_status: "interested",
-            interested_at: new Date().toISOString(),
-        };
+    getFullDetails: (panelDiscussionId) =>
+        handleApiCall(
+            () => API.get(`/doctors/panel-discussions/${panelDiscussionId}/full-details/`),
+            "Failed to fetch panel discussion details"
+        ),
 
-        if (existingIndex >= 0) {
-            interestedDoctors[existingIndex] = { ...interestedDoctors[existingIndex], ...interestRecord };
-        } else {
-            interestedDoctors.push(interestRecord);
-        }
+    listInterest: (panelDiscussionId, params = {}) =>
+        handleApiCall(
+            () => API.get(`/doctors/panel-discussions/${panelDiscussionId}/interest/${buildQuery(params)}`),
+            "Failed to fetch interest records"
+        ),
 
-        discussion.interested_doctors = interestedDoctors;
-        discussion.updated_at = new Date().toISOString();
-        items[index] = discussion;
-        writePreviewStore(items);
+    setInterest: (panelDiscussionId, isInterested) =>
+        handleApiCall(
+            () => API.patch(`/doctors/panel-discussions/${panelDiscussionId}/interest/`, {
+                is_interested: Boolean(isInterested),
+            }),
+            "Failed to update interest"
+        ),
 
-        return { data: { success: true, data: normalizePanelDiscussion(discussion) } };
-    },
+    listRecords: (panelDiscussionId, params = {}) =>
+        handleApiCall(
+            () => API.get(`/doctors/panel-discussions/${panelDiscussionId}/records/${buildQuery(params)}`),
+            "Failed to fetch discussion records"
+        ),
 
-    complete: async (panelDiscussionId, payload = {}) => {
-        await delay();
-        const currentDoctor = getCurrentDoctorIdentity();
-        const items = readPreviewStore();
-        const index = items.findIndex((item) => item.panel_discussion_id === panelDiscussionId);
-        if (index < 0) {
-            return Promise.reject({ message: "Panel discussion not found", status: 404 });
-        }
+    createRecord: (panelDiscussionId, payload) =>
+        handleApiCall(
+            () => API.post(`/doctors/panel-discussions/${panelDiscussionId}/records/`, payload),
+            "Failed to create discussion record"
+        ),
 
-        const discussion = { ...items[index] };
-        if (!isMyPanelDiscussion(discussion, currentDoctor)) {
-            return Promise.reject({ message: "Only the initiating doctor can complete this discussion", status: 403 });
-        }
-        if (String(discussion.panel_discussion_status) !== "started") {
-            return Promise.reject({ message: "This discussion can be completed after it has started", status: 400 });
-        }
+    getRecord: (panelDiscussionId, recordId) =>
+        handleApiCall(
+            () => API.get(`/doctors/panel-discussions/${panelDiscussionId}/records/${recordId}/`),
+            "Failed to fetch discussion record"
+        ),
 
-        const now = new Date().toISOString();
-        discussion.panel_discussion_status = "completed";
-        discussion.last_result = {
-            discussion_points: toTextList(payload.discussion_points),
-            key_outcomes: toTextList(payload.key_outcomes),
-            recommendations: toTextList(payload.recommendations),
-            end_points: toTextList(payload.end_points || payload.final_conclusions),
-            created_by: currentDoctor.id || "current_doctor",
-            created_at: now,
-        };
-        discussion.completed_by = currentDoctor.id || "current_doctor";
-        discussion.completed_at = now;
-        discussion.updated_at = now;
-        items[index] = discussion;
-        writePreviewStore(items);
+    updateRecord: (panelDiscussionId, recordId, payload) =>
+        handleApiCall(
+            () => API.patch(`/doctors/panel-discussions/${panelDiscussionId}/records/${recordId}/`, payload),
+            "Failed to update discussion record"
+        ),
 
-        return { data: { success: true, data: normalizePanelDiscussion(discussion) } };
-    },
-
-    unwrapList,
+    deleteRecord: (panelDiscussionId, recordId) =>
+        handleApiCall(
+            () => API.delete(`/doctors/panel-discussions/${panelDiscussionId}/records/${recordId}/`),
+            "Failed to delete discussion record"
+        ),
 };

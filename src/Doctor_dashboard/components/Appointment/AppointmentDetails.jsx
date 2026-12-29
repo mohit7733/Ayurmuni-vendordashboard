@@ -3,6 +3,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { doctorService } from '../../../services/doctorService';
 import { vendorService } from '../../../services/vendorService';
+import { panelDiscussionService, findPanelDiscussionIdByAppointmentId, getPanelDiscussionId, hasPanelDiscussion, unwrapItem } from '../../../services/panelDiscussionService';
+import { notifyApiError } from '../../../utils/apiError';
 import logo from "../../../Assests/Aurmunilogo.png";
 import { Rnd } from "react-rnd";
 
@@ -1190,6 +1192,12 @@ const AppointmentDetail = ({ videodetails }) => {
     const [editingPrescriptionStatus, setEditingPrescriptionStatus] = useState("sent");
     const [originalPrescriptionItems, setOriginalPrescriptionItems] = useState([]);
     const [savingPrescription, setSavingPrescription] = useState(false);
+    const [panelDiscussionForm, setPanelDiscussionForm] = useState({
+        enabled: false,
+        title: '',
+        description: '',
+    });
+    const [creatingPanelDiscussion, setCreatingPanelDiscussion] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [showCall, setshowCall] = useState(false)
     const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1447,7 +1455,21 @@ const AppointmentDetail = ({ videodetails }) => {
             let prakriti = appointment?.patient?.prakriti || appointment?.prakriti || "";
             const dodonts = await doctorService.getDosDonts?.(prakriti);
 
-            setAppointment(apiData);
+            let nextAppointment = apiData;
+            if (hasPanelDiscussion(apiData) && !getPanelDiscussionId(apiData)) {
+                try {
+                    const resolvedPanelDiscussionId = await findPanelDiscussionIdByAppointmentId(apiData?.id || appointmentId);
+                    if (resolvedPanelDiscussionId) {
+                        nextAppointment = {
+                            ...apiData,
+                            panel_discussion_id: resolvedPanelDiscussionId,
+                        };
+                    }
+                } catch (panelError) {
+                    console.error('Error resolving panel discussion:', panelError);
+                }
+            }
+            setAppointment(nextAppointment);
             setdoDonts(dodonts?.data.data || dodonts?.data || dodonts);
             setFilterdoDonts(dodonts?.data.data || dodonts?.data || dodonts);
             // setDocuments(apiData?.documents || []);
@@ -1941,6 +1963,42 @@ const AppointmentDetail = ({ videodetails }) => {
         }
         return [];
     };
+    const handleCreatePanelDiscussion = async () => {
+        const title = panelDiscussionForm.title.trim();
+        const description = panelDiscussionForm.description.trim();
+        if (!title) {
+            toast.error('Please add a panel discussion title');
+            return;
+        }
+        if (!description) {
+            toast.error('Please add a panel discussion description');
+            return;
+        }
+
+        const payload = { title, description };
+        const currentAppointmentId = appointment?.id || appointmentId;
+        if (currentAppointmentId) {
+            payload.appointment_id = currentAppointmentId;
+        }
+
+        setCreatingPanelDiscussion(true);
+        try {
+            const response = await panelDiscussionService.create(payload);
+            const created = unwrapItem(response) || {};
+            toast.success('Panel discussion created');
+            setPanelDiscussionForm({ enabled: false, title: '', description: '' });
+            setAppointment((prev) => ({
+                ...(prev || {}),
+                is_panel_discussion: true,
+                panel_discussion_id: getPanelDiscussionId(created) || created.id || prev?.panel_discussion_id,
+            }));
+        } catch (error) {
+            notifyApiError(error, 'Unable to create panel discussion');
+        } finally {
+            setCreatingPanelDiscussion(false);
+        }
+    };
+
     // Save prescription to history
     const handleSavePrescription = async () => {
         if (!validateProductInfo()) return;
@@ -2294,6 +2352,30 @@ const AppointmentDetail = ({ videodetails }) => {
         // { id: 'billing', label: 'Billing', icon: IndianRupee },
     ];
 
+    const panelDiscussionSelected = hasPanelDiscussion(appointment);
+    const panelDiscussionId = getPanelDiscussionId(appointment);
+    const openPanelDiscussion = async () => {
+        let discussionId = panelDiscussionId;
+        if (!discussionId) {
+            try {
+                discussionId = await findPanelDiscussionIdByAppointmentId(appointment?.id || appointmentId);
+                if (discussionId) {
+                    setAppointment((prev) => ({
+                        ...(prev || {}),
+                        panel_discussion_id: discussionId,
+                    }));
+                }
+            } catch (error) {
+                notifyApiError(error, 'Unable to open panel discussion');
+                return;
+            }
+        }
+        if (!discussionId) {
+            toast.error('Panel discussion details are not available for this appointment');
+            return;
+        }
+        navigate(`/doctor/panel-discussion/${discussionId}`);
+    };
     const callEndTime = getSlotDateTime(appointment?.appointment_date, appointment?.end_time);
     const callHasEnded = Boolean(callEndTime && nowMs >= callEndTime.getTime());
     const canStartCall =
@@ -2305,7 +2387,7 @@ const AppointmentDetail = ({ videodetails }) => {
             <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
                 {/* Header */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 px-6 py-5 mb-6">
+                <div className={`rounded-2xl shadow-sm border px-6 py-5 mb-6 ${panelDiscussionSelected ? "bg-emerald-50 border-[#0D614E]" : "bg-white border-gray-100"}`}>
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div className="flex items-center gap-4">
                             <button onClick={() => navigate('/doctor/appointments')}
@@ -2328,6 +2410,21 @@ const AppointmentDetail = ({ videodetails }) => {
                                 appointment?.status &&
                                 <StatusBadge status={appointment?.status} />
                             }
+                            {panelDiscussionSelected && (
+                                <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#0D614E] text-white text-xs font-semibold">
+                                    PD selected
+                                </span>
+                            )}
+                            {panelDiscussionSelected && (
+                                <button
+                                    type="button"
+                                    onClick={openPanelDiscussion}
+                                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d]"
+                                >
+                                    <Eye className="w-4 h-4" />
+                                    View this PD
+                                </button>
+                            )}
                             {/* {
                                 type != "patient" && (appointment?.status == "confirmed" || appointment?.status == "completed") &&
                                 <button onClick={() => setShowPreview(true)}
@@ -2538,6 +2635,64 @@ const AppointmentDetail = ({ videodetails }) => {
                                                     </button>
                                                 </div>
                                             )}
+                                            {/* Panel Discussion */}
+                                            <div className={`p-5 rounded-2xl border ${panelDiscussionSelected ? "bg-emerald-100 border-[#0D614E] ring-2 ring-[#0D614E]/30" : "bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-100"}`}>
+                                                <label className="flex items-center gap-3 cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={panelDiscussionSelected || panelDiscussionForm.enabled}
+                                                        disabled={panelDiscussionSelected}
+                                                        onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, enabled: e.target.checked }))}
+                                                        className="w-4 h-4 rounded accent-emerald-600"
+                                                    />
+                                                    <span className="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                                                        <MessageCircle className="w-4 h-4 text-emerald-600" />
+                                                        {panelDiscussionSelected ? "PD selected" : "Create Panel Discussion"}
+                                                    </span>
+                                                </label>
+                                                {panelDiscussionSelected && (
+                                                    <div className="mt-3 pl-7">
+                                                        <button
+                                                            type="button"
+                                                            onClick={openPanelDiscussion}
+                                                            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d]"
+                                                        >
+                                                            <Eye className="w-4 h-4" />
+                                                            View this PD
+                                                        </button>
+                                                    </div>
+                                                )}
+                                                {!panelDiscussionSelected && panelDiscussionForm.enabled && (
+                                                    <div className="mt-4 space-y-3 pl-7">
+                                                        <input
+                                                            type="text"
+                                                            placeholder="Discussion title"
+                                                            value={panelDiscussionForm.title}
+                                                            onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, title: e.target.value }))}
+                                                            className="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        />
+                                                        <textarea
+                                                            rows={3}
+                                                            placeholder="Discussion topic or question"
+                                                            value={panelDiscussionForm.description}
+                                                            onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, description: e.target.value }))}
+                                                            className="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                                                        />
+                                                        <div className="flex justify-end">
+                                                            <button
+                                                                type="button"
+                                                                onClick={handleCreatePanelDiscussion}
+                                                                disabled={creatingPanelDiscussion}
+                                                                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d] disabled:opacity-50"
+                                                            >
+                                                                {creatingPanelDiscussion ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                                                                {creatingPanelDiscussion ? 'Creating...' : 'Create Discussion'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+
                                             {/* Chief Complaint */}
                                             <div className="space-y-2">
                                                 <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">

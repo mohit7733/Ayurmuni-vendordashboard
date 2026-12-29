@@ -39,8 +39,9 @@ import {
     Info
 } from 'lucide-react';
 import { doctorService } from '../../../services/doctorService';
+import { findPanelDiscussionIdByAppointmentId, getPanelDiscussionId, getPanelDiscussionIdsByAppointment, hasPanelDiscussion } from '../../../services/panelDiscussionService';
 import toast from 'react-hot-toast';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 // ==================== CONSTANTS ====================
 const STATUS_CONFIG = {
@@ -197,6 +198,8 @@ const mapAppointment = (apt) => ({
     cancelled_by: apt.cancelled_by,
     cancellation_reason: apt.cancellation_reason,
     missed_by: apt.missed_by,
+    is_panel_discussion: hasPanelDiscussion(apt),
+    panel_discussion_id: getPanelDiscussionId(apt),
 });
 
 // ==================== REUSABLE COMPONENTS ====================
@@ -614,6 +617,7 @@ const DeleteConfirmModal = ({ show, onConfirm, onCancel }) => {
 
 // ==================== MAIN COMPONENT ====================
 const AppointmentsPage = () => {
+    const navigate = useNavigate();
     const [appointments, setAppointments] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isActionLoading, setIsActionLoading] = useState(false);
@@ -652,6 +656,23 @@ const AppointmentsPage = () => {
         return () => clearTimeout(timeoutId);
     }, [searchTerm]);
 
+    const openPanelDiscussion = async (appointment) => {
+        let discussionId = appointment?.panel_discussion_id || getPanelDiscussionId(appointment);
+        if (!discussionId) {
+            try {
+                discussionId = await findPanelDiscussionIdByAppointmentId(appointment?.id);
+            } catch (error) {
+                toast.error(error?.message || 'Unable to open panel discussion');
+                return;
+            }
+        }
+        if (!discussionId) {
+            toast.error('Panel discussion details are not available for this appointment');
+            return;
+        }
+        navigate(`/doctor/panel-discussion/${discussionId}`);
+    };
+
     // Fetch appointments from API
     const fetchAppointments = useCallback(async () => {
         setIsLoading(true);
@@ -689,7 +710,21 @@ const AppointmentsPage = () => {
                     });
                 }
 
-                const appointmentsData = allResults.map(mapAppointment);
+                let panelDiscussionIdsByAppointment = {};
+                if (allResults.some((apt) => hasPanelDiscussion(apt) && !getPanelDiscussionId(apt))) {
+                    try {
+                        panelDiscussionIdsByAppointment = await getPanelDiscussionIdsByAppointment();
+                    } catch (error) {
+                        console.error('Error fetching panel discussion ids:', error);
+                    }
+                }
+                const appointmentsData = allResults.map((apt) => {
+                    const mapped = mapAppointment(apt);
+                    if (!mapped.panel_discussion_id && mapped.is_panel_discussion) {
+                        mapped.panel_discussion_id = panelDiscussionIdsByAppointment[mapped.id] || "";
+                    }
+                    return mapped;
+                });
                 setAppointments(appointmentsData);
                 const counts = firstResponse.data.data.total_counts;
                 if (counts) {
@@ -1118,8 +1153,12 @@ const AppointmentsPage = () => {
 
                                             const canTakeAction = minutesUntilAppointment > 0;
                                             const rowHighlight = getActionRowHighlight(appointment);
+                                            const panelDiscussionSelected = hasPanelDiscussion(appointment);
+                                            const rowClass = panelDiscussionSelected
+                                                ? "bg-emerald-50 hover:bg-emerald-100 shadow-[inset_4px_0_0_0_#0D614E]"
+                                                : rowHighlight.rowClass;
                                             return (
-                                                <tr key={appointment.id} className={`${rowHighlight.rowClass} transition-colors`}>
+                                                <tr key={appointment.id} className={`${rowClass} transition-colors`}>
                                                     <td className="px-6 py-4">
                                                         <div className="flex flex-col">
                                                             <span className="text-sm font-medium text-gray-800">{formatDate(appointment.appointment_date)}</span>
@@ -1139,6 +1178,11 @@ const AppointmentsPage = () => {
                                                             <div>
                                                                 <p className="font-medium text-gray-800">{appointment.patient_name}</p>
                                                                 <p className="text-xs text-gray-400">{appointment.patient_email}</p>
+                                                                {panelDiscussionSelected && (
+                                                                    <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-[#0D614E] text-white text-[11px] font-semibold">
+                                                                        PD selected
+                                                                    </span>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </td>
@@ -1283,6 +1327,15 @@ const AppointmentsPage = () => {
                                                             >
                                                                 <Eye size={16} className="text-gray-500" />
                                                             </Link>
+                                                            {panelDiscussionSelected && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openPanelDiscussion(appointment)}
+                                                                    className="px-2.5 py-1.5 rounded-lg bg-[#0D614E] text-white text-xs font-semibold hover:bg-[#0a4a3d] whitespace-nowrap"
+                                                                >
+                                                                    View this PD
+                                                                </button>
+                                                            )}
 
                                                             {
                                                             canTakeAction &&

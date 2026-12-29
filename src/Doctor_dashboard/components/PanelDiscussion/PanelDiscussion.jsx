@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     AlertCircle,
     CalendarDays,
     CheckCheck,
-    CheckCircle,
-    Clock,
+    ChevronLeft,
+    ChevronRight,
     Eye,
     Heart,
     MessageSquare,
@@ -16,22 +16,32 @@ import {
     X,
     XCircle,
 } from "lucide-react";
+import { notifyApiError } from "../../../utils/apiError";
 import {
-    getCurrentDoctorIdentity,
-    isActivePanelDiscussion,
-    isMyPanelDiscussion,
+    normalizePanelDiscussion,
     panelDiscussionService,
+    unwrapPaginated,
 } from "../../../services/panelDiscussionService";
 
+const PAGE_SIZE = 5;
+
 const STATUS_CONFIG = {
-    pending: { color: "bg-purple-100 text-purple-700", icon: AlertCircle, label: "Pending" },
-    scheduled: { color: "bg-blue-100 text-blue-700", icon: CalendarDays, label: "Scheduled" },
-    started: { color: "bg-amber-100 text-amber-700", icon: Clock, label: "Started" },
-    completed: { color: "bg-emerald-100 text-emerald-700", icon: CheckCheck, label: "Completed" },
+    open: { color: "bg-emerald-100 text-emerald-700", icon: AlertCircle, label: "Open" },
+    completed: { color: "bg-emerald-100 text-[#0D614E]", icon: CheckCheck, label: "Completed" },
     cancelled: { color: "bg-rose-100 text-rose-700", icon: XCircle, label: "Cancelled" },
 };
 
-const STATUS_OPTIONS = ["pending", "scheduled", "started", "completed", "cancelled"];
+const STATUS_OPTIONS = ["open", "completed", "cancelled"];
+
+const EMPTY_FILTERS = {
+    search: "",
+    status: "all",
+    scope: "all",
+    initiated_by: "",
+    has_records: "all",
+    from_date: "",
+    to_date: "",
+};
 
 const getInitials = (name) => {
     if (!name) return "DR";
@@ -55,7 +65,7 @@ const formatDate = (dateString) => {
 };
 
 const StatusBadge = ({ status }) => {
-    const config = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
+    const config = STATUS_CONFIG[status] || STATUS_CONFIG.open;
     const Icon = config.icon;
     return (
         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${config.color}`}>
@@ -79,90 +89,170 @@ const StatCard = ({ title, value, icon: Icon, iconBg, iconColor }) => (
     </div>
 );
 
-const getInterestState = (discussion, currentDoctorId) => {
-    const doctorId = currentDoctorId || "current_doctor";
-    const match = (discussion.interested_doctors || []).find(
-        (doctor) => String(doctor.doctor_id) === String(doctorId)
-    );
-    if (match?.interest_status === "interested") return "interested";
-    return "none";
+const buildListParams = (filters, page) => {
+    const params = {
+        page,
+        page_size: PAGE_SIZE,
+    };
+    if (filters.search.trim()) params.search = filters.search.trim();
+    if (filters.status !== "all") params.status = filters.status;
+    if (filters.initiated_by.trim()) params.initiated_by = filters.initiated_by.trim();
+    if (filters.scope === "mine") params.initiated_by_me = true;
+    if (filters.scope === "interested") params.interested_by_me = true;
+    if (filters.has_records === "true") params.has_records = true;
+    if (filters.has_records === "false") params.has_records = false;
+    if (filters.from_date) params.from_date = filters.from_date;
+    if (filters.to_date) params.to_date = filters.to_date;
+    return params;
 };
 
-const interestedCount = (discussion) =>
-    (discussion.interested_doctors || []).filter((doctor) => doctor.interest_status === "interested").length;
-
 const PanelDiscussion = () => {
-    const currentDoctor = useMemo(() => getCurrentDoctorIdentity(), []);
     const [discussions, setDiscussions] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [statusFilter, setStatusFilter] = useState("all");
+    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
+    const [page, setPage] = useState(1);
+    const [count, setCount] = useState(0);
+    const [stats, setStats] = useState({ total: 0, open: 0, completed: 0, cancelled: 0 });
     const [interestLoadingId, setInterestLoadingId] = useState("");
+    const listRequestId = useRef(0);
+    const statsRequestId = useRef(0);
 
-    const fetchDiscussions = useCallback(async () => {
-        setIsLoading(true);
+    const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE) || 1);
+    const appliedFilterKey = useMemo(() => JSON.stringify(appliedFilters), [appliedFilters]);
+
+    const fetchStats = useCallback(async () => {
+        const requestId = ++statsRequestId.current;
         try {
-            const response = await panelDiscussionService.list();
-            const items = panelDiscussionService.unwrapList(response);
-            setDiscussions(items);
+            const response = await panelDiscussionService.list({ page: 1, page_size: 100 });
+            if (requestId !== statsRequestId.current) return;
+            const paginated = unwrapPaginated(response);
+            const items = paginated.items.map(normalizePanelDiscussion);
+            setStats({
+                total: paginated.count,
+                open: items.filter((item) => item.status === "open").length,
+                completed: items.filter((item) => item.status === "completed").length,
+                cancelled: items.filter((item) => item.status === "cancelled").length,
+            });
         } catch (error) {
-            toast.error(error?.message || "Failed to load panel discussions");
-            setDiscussions([]);
-        } finally {
-            setIsLoading(false);
+            if (requestId !== statsRequestId.current) return;
+            notifyApiError(error, "Failed to load panel discussion counts");
         }
     }, []);
 
-    useEffect(() => {
-        fetchDiscussions();
-    }, [fetchDiscussions]);
+    const fetchDiscussions = useCallback(async (nextPage = page, nextFilters = appliedFilters) => {
+        const requestId = ++listRequestId.current;
+        setIsLoading(true);
+        try {
+            const response = await panelDiscussionService.list(buildListParams(nextFilters, nextPage));
+            if (requestId !== listRequestId.current) return;
+            const paginated = unwrapPaginated(response);
+            setDiscussions(paginated.items.map(normalizePanelDiscussion));
+            setCount(paginated.count);
+        } catch (error) {
+            if (requestId !== listRequestId.current) return;
+            notifyApiError(error, "Failed to load panel discussions");
+            setDiscussions([]);
+            setCount(0);
+        } finally {
+            if (requestId === listRequestId.current) setIsLoading(false);
+        }
+    }, [appliedFilters, page]);
 
-    const myDiscussion = useMemo(
-        () => discussions.find((discussion) => isMyPanelDiscussion(discussion, currentDoctor)) || null,
-        [discussions, currentDoctor]
+    useEffect(() => {
+        fetchDiscussions(page, appliedFilters);
+        return () => {
+            listRequestId.current += 1;
+        };
+    }, [appliedFilterKey, appliedFilters, fetchDiscussions, page]);
+
+    useEffect(() => {
+        fetchStats();
+        return () => {
+            statsRequestId.current += 1;
+        };
+    }, [fetchStats]);
+
+    const myDiscussions = useMemo(
+        () => discussions.filter((discussion) => discussion.is_initiator),
+        [discussions]
     );
 
-    const filteredDiscussions = useMemo(() => {
-        const query = searchTerm.trim().toLowerCase();
-        return discussions.filter((discussion) => {
-            if (isMyPanelDiscussion(discussion, currentDoctor)) return false;
-            const matchesStatus = statusFilter === "all" || discussion.panel_discussion_status === statusFilter;
-            const haystack = [
-                discussion.doctor_name,
-                discussion.specialization,
-                discussion.is_panel_discussion_description,
-            ]
-                .join(" ")
-                .toLowerCase();
-            const matchesSearch = !query || haystack.includes(query);
-            return matchesStatus && matchesSearch;
-        });
-    }, [discussions, searchTerm, statusFilter, currentDoctor]);
+    const otherDiscussions = useMemo(
+        () => discussions.filter((discussion) => !discussion.is_initiator),
+        [discussions]
+    );
 
-    const stats = useMemo(() => ({
-        total: discussions.length,
-        pending: discussions.filter((item) => item.panel_discussion_status === "pending").length,
-        scheduled: discussions.filter((item) => item.panel_discussion_status === "scheduled").length,
-        completed: discussions.filter((item) => item.panel_discussion_status === "completed").length,
-    }), [discussions]);
+    const tableDiscussions = appliedFilters.scope === "all" ? otherDiscussions : discussions;
 
-    const handleInterest = async (discussionId) => {
-        if (!discussionId || interestLoadingId) return;
-        setInterestLoadingId(discussionId);
+    const applyFilters = (event) => {
+        event?.preventDefault();
+        setPage(1);
+        setAppliedFilters({ ...filters });
+    };
+
+    const clearFilters = () => {
+        setFilters(EMPTY_FILTERS);
+        setAppliedFilters(EMPTY_FILTERS);
+        setPage(1);
+    };
+
+    const refreshAll = async () => {
+        await Promise.all([fetchDiscussions(page, appliedFilters), fetchStats()]);
+    };
+
+    const handleInterest = async (discussion, nextValue) => {
+        if (!discussion?.id || interestLoadingId) return;
+        setInterestLoadingId(discussion.id);
         try {
-            const response = await panelDiscussionService.expressInterest(discussionId);
-            const updated = response?.data?.data;
-            if (updated) {
-                setDiscussions((prev) =>
-                    prev.map((item) => (item.panel_discussion_id === discussionId ? updated : item))
-                );
-            }
-            toast.success("Your interest has been recorded");
+            await panelDiscussionService.setInterest(discussion.id, nextValue);
+            toast.success(nextValue ? "Your interest has been recorded" : "Interest withdrawn");
+            setDiscussions((prev) =>
+                prev.map((item) => {
+                    if (item.id !== discussion.id) return item;
+                    const nextCount = Math.max(0, item.interested_count + (nextValue ? 1 : -1));
+                    return { ...item, is_interested: nextValue, interested_count: nextCount };
+                })
+            );
         } catch (error) {
-            toast.error(error?.message || "Unable to record interest");
+            notifyApiError(error, "Unable to update interest");
         } finally {
             setInterestLoadingId("");
         }
+    };
+
+    const renderActions = (discussion) => {
+        const canToggleInterest = discussion.status === "open" && !discussion.is_initiator;
+        return (
+            <div className="flex items-center justify-end gap-2">
+                <Link
+                    to={`/doctor/panel-discussion/${discussion.id}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-700 hover:bg-white"
+                >
+                    <Eye size={13} />
+                    View
+                </Link>
+                {canToggleInterest && (
+                    <button
+                        type="button"
+                        onClick={() => handleInterest(discussion, !discussion.is_interested)}
+                        disabled={Boolean(interestLoadingId)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60 ${
+                            discussion.is_interested
+                                ? "border border-gray-200 text-gray-700 hover:bg-white"
+                                : "bg-[#0D614E] text-white hover:bg-[#094c3d]"
+                        }`}
+                    >
+                        {interestLoadingId === discussion.id ? (
+                            <RefreshCw size={13} className="animate-spin" />
+                        ) : (
+                            <Heart size={13} />
+                        )}
+                        {discussion.is_interested ? "Withdraw" : "I'm Interested"}
+                    </button>
+                )}
+            </div>
+        );
     };
 
     return (
@@ -172,16 +262,18 @@ const PanelDiscussion = () => {
                     <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
                         <div>
                             <h1 className="text-xl font-bold text-gray-800">Panel Discussion</h1>
-                            <p className="text-sm text-gray-500 mt-0.5">Join other doctors, follow meetings, and complete your own discussion</p>
+                            <p className="text-sm text-gray-500 mt-0.5">Join other doctors, mark interest, and record discussion outcomes</p>
                         </div>
-                        <button
-                            onClick={fetchDiscussions}
-                            className="px-3 py-1.5 flex gap-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors self-start text-sm"
-                            title="Refresh"
-                        >
-                            <RefreshCw size={16} className={`text-gray-500 ${isLoading ? "animate-spin" : ""}`} />
-                            Refresh
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                onClick={refreshAll}
+                                className="px-3 py-1.5 flex gap-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors text-sm"
+                                title="Refresh"
+                            >
+                                <RefreshCw size={16} className={`text-gray-500 ${isLoading ? "animate-spin" : ""}`} />
+                                Refresh
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -189,113 +281,163 @@ const PanelDiscussion = () => {
             <div className="p-4 sm:p-5 space-y-4">
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <StatCard title="All Discussions" value={stats.total} icon={MessageSquare} iconBg="bg-emerald-50" iconColor="text-[#0D614E]" />
-                    <StatCard title="Pending" value={stats.pending} icon={AlertCircle} iconBg="bg-purple-50" iconColor="text-purple-600" />
-                    <StatCard title="Scheduled" value={stats.scheduled} icon={CalendarDays} iconBg="bg-blue-50" iconColor="text-blue-600" />
+                    <StatCard title="Open" value={stats.open} icon={AlertCircle} iconBg="bg-emerald-50" iconColor="text-emerald-600" />
                     <StatCard title="Completed" value={stats.completed} icon={CheckCheck} iconBg="bg-green-50" iconColor="text-green-600" />
+                    <StatCard title="Cancelled" value={stats.cancelled} icon={XCircle} iconBg="bg-rose-50" iconColor="text-rose-600" />
                 </div>
 
-                {myDiscussion && (
-                    <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div className="px-4 py-3 border-b border-gray-100 bg-[#0D614E]/[0.04] flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                            <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-10 h-10 rounded-full bg-[#0D614E] text-white text-sm font-semibold flex items-center justify-center shrink-0">
-                                    {getInitials(myDiscussion.doctor_name)}
-                                </div>
-                                <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#0D614E]">My Panel Discussion</p>
-                                        <StatusBadge status={myDiscussion.panel_discussion_status} />
-                                        {isActivePanelDiscussion(myDiscussion.panel_discussion_status) && (
-                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-[#0D614E] text-[11px] font-medium">
-                                                Active
-                                            </span>
-                                        )}
-                                    </div>
-                                    <h2 className="text-sm font-semibold text-gray-800 mt-0.5 truncate">
-                                        {myDiscussion.doctor_name}
-                                        <span className="font-normal text-gray-500"> · {myDiscussion.specialization || "Ayurveda"}</span>
-                                    </h2>
-                                </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Link
-                                    to={`/doctor/panel-discussion/${myDiscussion.panel_discussion_id}`}
-                                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+                <form onSubmit={applyFilters} className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                        {[
+                            { id: "all", label: "All" },
+                            { id: "mine", label: "Initiated by me" },
+                            { id: "interested", label: "Interested by me" },
+                        ].map((scope) => (
+                            <button
+                                key={scope.id}
+                                type="button"
+                                onClick={() => {
+                                    const next = { ...filters, scope: scope.id };
+                                    setFilters(next);
+                                    setAppliedFilters(next);
+                                    setPage(1);
+                                }}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                                    filters.scope === scope.id
+                                        ? "bg-[#0D614E] text-white border-[#0D614E]"
+                                        : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                                }`}
+                            >
+                                {scope.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+                        <div className="relative xl:col-span-2">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
+                            <input
+                                type="text"
+                                placeholder="Search title or description..."
+                                value={filters.search}
+                                onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
+                                className="w-full pl-9 pr-8 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E]"
+                            />
+                            {filters.search && (
+                                <button
+                                    type="button"
+                                    onClick={() => setFilters((prev) => ({ ...prev, search: "" }))}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                                    aria-label="Clear search"
                                 >
-                                    <Eye size={14} />
-                                    View Details
-                                </Link>
-                                {myDiscussion.panel_discussion_status === "started" && (
-                                    <Link
-                                        to={`/doctor/panel-discussion/${myDiscussion.panel_discussion_id}?complete=1`}
-                                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D614E] text-white text-xs font-medium hover:bg-[#094c3d] transition-colors"
-                                    >
-                                        <CheckCircle size={14} />
-                                        Complete Discussion
-                                    </Link>
-                                )}
-                            </div>
+                                    <X size={14} />
+                                </button>
+                            )}
                         </div>
-                        <div className="px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                            <p className="text-sm text-gray-600 leading-5">
-                                {myDiscussion.is_panel_discussion_description || "No discussion description provided."}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500 shrink-0">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-50">
-                                    <Users size={11} />
-                                    {interestedCount(myDiscussion)} interested
-                                </span>
-                                {myDiscussion.meeting_date && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                                        <CalendarDays size={11} />
-                                        {formatDate(myDiscussion.meeting_date)}
-                                    </span>
-                                )}
-                            </div>
+                        <select
+                            value={filters.status}
+                            onChange={(e) => setFilters((prev) => ({ ...prev, status: e.target.value }))}
+                            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E] bg-white"
+                        >
+                            <option value="all">All Status</option>
+                            {STATUS_OPTIONS.map((status) => (
+                                <option key={status} value={status}>
+                                    {STATUS_CONFIG[status].label}
+                                </option>
+                            ))}
+                        </select>
+                        <input
+                            type="text"
+                            placeholder="Initiated by doctor ID or name"
+                            value={filters.initiated_by}
+                            onChange={(e) => setFilters((prev) => ({ ...prev, initiated_by: e.target.value }))}
+                            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E]"
+                        />
+                        <select
+                            value={filters.has_records}
+                            onChange={(e) => setFilters((prev) => ({ ...prev, has_records: e.target.value }))}
+                            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E] bg-white"
+                        >
+                            <option value="all">Records: All</option>
+                            <option value="true">With records</option>
+                            <option value="false">Without records</option>
+                        </select>
+                        <input
+                            type="date"
+                            value={filters.from_date}
+                            onChange={(e) => setFilters((prev) => ({ ...prev, from_date: e.target.value }))}
+                            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E]"
+                        />
+                        <input
+                            type="date"
+                            value={filters.to_date}
+                            onChange={(e) => setFilters((prev) => ({ ...prev, to_date: e.target.value }))}
+                            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E]"
+                        />
+                        <div className="flex gap-2">
+                            <button
+                                type="submit"
+                                className="flex-1 px-3 py-1.5 rounded-lg bg-[#0D614E] text-white text-sm font-medium hover:bg-[#094c3d]"
+                            >
+                                Apply
+                            </button>
+                            <button
+                                type="button"
+                                onClick={clearFilters}
+                                className="px-3 py-1.5 rounded-lg border border-gray-200 text-sm text-gray-700 hover:bg-gray-50"
+                            >
+                                Clear
+                            </button>
                         </div>
+                    </div>
+                </form>
+
+                {myDiscussions.length > 0 && appliedFilters.scope !== "interested" && (
+                    <div className="space-y-3">
+                        {myDiscussions.map((discussion) => (
+                            <div key={discussion.id} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                                <div className="px-4 py-3 border-b border-gray-100 bg-[#0D614E]/[0.04] flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-10 h-10 rounded-full bg-[#0D614E] text-white text-sm font-semibold flex items-center justify-center shrink-0">
+                                            {getInitials(discussion.initiated_by?.name)}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#0D614E]">My Panel Discussion</p>
+                                                <StatusBadge status={discussion.status} />
+                                            </div>
+                                            <h2 className="text-sm font-semibold text-gray-800 mt-0.5 truncate">{discussion.title || "Untitled discussion"}</h2>
+                                            <p className="text-xs text-gray-500 truncate">{discussion.initiated_by?.name || "You"}</p>
+                                        </div>
+                                    </div>
+                                    {renderActions(discussion)}
+                                </div>
+                                <div className="px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                    <p className="text-sm text-gray-600 leading-5">
+                                        {discussion.description || "No discussion description provided."}
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-500 shrink-0">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-50">
+                                            <Users size={11} />
+                                            {discussion.interested_count} interested
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                                            <CalendarDays size={11} />
+                                            {formatDate(discussion.created_at)}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
                     </div>
                 )}
 
                 <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div className="px-4 py-3 border-b border-gray-100 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                            <h2 className="text-sm font-semibold text-gray-800">Other Doctors' Discussions</h2>
-                            <p className="text-xs text-gray-500 mt-0.5">Open a discussion or mark yourself as interested while it is pending.</p>
-                        </div>
-                        <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto">
-                            <div className="relative flex-1 min-w-[220px] lg:w-72">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
-                                <input
-                                    type="text"
-                                    placeholder="Search doctor, specialization, or topic..."
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    className="w-full pl-9 pr-8 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E]"
-                                />
-                                {searchTerm && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setSearchTerm("")}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                                        aria-label="Clear search"
-                                    >
-                                        <X size={14} />
-                                    </button>
-                                )}
-                            </div>
-                            <select
-                                value={statusFilter}
-                                onChange={(e) => setStatusFilter(e.target.value)}
-                                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D614E] bg-white sm:w-36"
-                            >
-                                <option value="all">All Status</option>
-                                {STATUS_OPTIONS.map((status) => (
-                                    <option key={status} value={status}>
-                                        {STATUS_CONFIG[status].label}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+                    <div className="px-4 py-3 border-b border-gray-100">
+                        <h2 className="text-sm font-semibold text-gray-800">
+                            {appliedFilters.scope === "mine" ? "Discussions initiated by you" : "Panel Discussions"}
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-0.5">Open a discussion, mark interest, or review recorded outcomes.</p>
                     </div>
 
                     {isLoading ? (
@@ -303,165 +445,127 @@ const PanelDiscussion = () => {
                             <RefreshCw className="mx-auto mb-2 animate-spin text-[#0D614E]" size={22} />
                             <p className="text-sm text-gray-500">Loading panel discussions...</p>
                         </div>
-                    ) : filteredDiscussions.length === 0 ? (
-                        <div className="p-10 text-center">
-                            <Users className="mx-auto mb-2 text-gray-300" size={28} />
-                            <h2 className="text-sm font-semibold text-gray-800">No panel discussions found</h2>
-                            <p className="text-xs text-gray-500 mt-1">Doctors who enable panel discussion will appear here.</p>
-                        </div>
+                    ) : tableDiscussions.length === 0 ? (
+                        myDiscussions.length > 0 && appliedFilters.scope === "all" ? (
+                            <div className="p-6 text-center">
+                                <p className="text-sm text-gray-500">No other doctors' discussions on this page.</p>
+                            </div>
+                        ) : (
+                            <div className="p-10 text-center">
+                                <Users className="mx-auto mb-2 text-gray-300" size={28} />
+                                <h2 className="text-sm font-semibold text-gray-800">No panel discussions found</h2>
+                                <p className="text-xs text-gray-500 mt-1">Change the current filters or refresh the list.</p>
+                            </div>
+                        )
                     ) : (
                         <>
                             <div className="hidden lg:block overflow-x-auto">
                                 <table className="w-full min-w-[980px]">
                                     <thead className="bg-gray-50 border-b border-gray-200">
                                         <tr>
-                                            <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Doctor</th>
-                                            <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Topic</th>
+                                            <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Discussion</th>
+                                            <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Initiated by</th>
                                             <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Status</th>
                                             <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Interest</th>
-                                            <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Meeting</th>
+                                            <th className="px-4 py-2.5 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">Created</th>
                                             <th className="px-4 py-2.5 text-right text-[11px] font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
-                                        {filteredDiscussions.map((discussion) => {
-                                            const interestState = getInterestState(discussion, currentDoctor.id);
-                                            const canExpressInterest =
-                                                discussion.panel_discussion_status === "pending" && interestState !== "interested";
-                                            const isPending = discussion.panel_discussion_status === "pending";
-                                            return (
-                                                <tr
-                                                    key={discussion.panel_discussion_id}
-                                                    className={isPending ? "bg-purple-50/90 hover:bg-purple-50" : "hover:bg-gray-50/80"}
-                                                >
-                                                    <td className={`px-4 py-3 ${isPending ? "border-l-4 border-purple-400" : "border-l-4 border-transparent"}`}>
-                                                        <div className="flex items-center gap-2.5 min-w-[180px]">
-                                                            <div className="w-8 h-8 rounded-full bg-emerald-50 text-[#0D614E] text-xs font-semibold flex items-center justify-center shrink-0">
-                                                                {getInitials(discussion.doctor_name)}
-                                                            </div>
-                                                            <div className="min-w-0">
-                                                                <p className="text-sm font-medium text-gray-800 truncate">{discussion.doctor_name}</p>
-                                                                <p className="text-xs text-gray-500 truncate">{discussion.specialization || "Ayurveda"}</p>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        <p className="text-sm text-gray-600 line-clamp-2 min-w-[220px] max-w-md">
-                                                            {discussion.is_panel_discussion_description || "No discussion description provided."}
+                                        {tableDiscussions.map((discussion) => (
+                                            <tr key={discussion.id} className={discussion.status === "open" ? "bg-emerald-50/40 hover:bg-emerald-50/70" : "hover:bg-gray-50/80"}>
+                                                <td className="px-4 py-3">
+                                                    <p className="text-sm font-medium text-gray-800">{discussion.title || "Untitled discussion"}</p>
+                                                    <p className="text-sm text-gray-600 line-clamp-2 min-w-[220px] max-w-md mt-0.5">
+                                                        {discussion.description || "No discussion description provided."}
+                                                    </p>
+                                                    {discussion.last_discussion?.summary && (
+                                                        <p className="text-xs text-gray-400 mt-1 line-clamp-1">
+                                                            Last record: {discussion.last_discussion.summary}
                                                         </p>
-                                                    </td>
-                                                    <td className="px-4 py-3 whitespace-nowrap">
-                                                        <StatusBadge status={discussion.panel_discussion_status} />
-                                                    </td>
-                                                    <td className="px-4 py-3 whitespace-nowrap">
-                                                        <div className="flex items-center gap-1.5 text-xs text-gray-600">
-                                                            <Users size={12} />
-                                                            {interestedCount(discussion)}
-                                                            {interestState === "interested" && (
-                                                                <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#0D614E] text-[11px] font-medium">
-                                                                    Interested
-                                                                </span>
-                                                            )}
+                                                    )}
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <div className="flex items-center gap-2.5 min-w-[180px]">
+                                                        <div className="w-8 h-8 rounded-full bg-emerald-50 text-[#0D614E] text-xs font-semibold flex items-center justify-center shrink-0">
+                                                            {getInitials(discussion.initiated_by?.name)}
                                                         </div>
-                                                    </td>
-                                                    <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-600">
-                                                        {discussion.meeting_date ? formatDate(discussion.meeting_date) : "—"}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        <div className="flex items-center justify-end gap-2">
-                                                            <Link
-                                                                to={`/doctor/panel-discussion/${discussion.panel_discussion_id}`}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-700 hover:bg-white"
-                                                            >
-                                                                <Eye size={13} />
-                                                                View
-                                                            </Link>
-                                                            {canExpressInterest && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleInterest(discussion.panel_discussion_id)}
-                                                                    disabled={Boolean(interestLoadingId)}
-                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0D614E] text-white text-xs font-medium hover:bg-[#094c3d] disabled:opacity-60"
-                                                                >
-                                                                    {interestLoadingId === discussion.panel_discussion_id ? (
-                                                                        <RefreshCw size={13} className="animate-spin" />
-                                                                    ) : (
-                                                                        <Heart size={13} />
-                                                                    )}
-                                                                    I'm Interested
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
+                                                        <p className="text-sm font-medium text-gray-800 truncate">{discussion.initiated_by?.name || "Doctor"}</p>
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-3 whitespace-nowrap">
+                                                    <StatusBadge status={discussion.status} />
+                                                </td>
+                                                <td className="px-4 py-3 whitespace-nowrap">
+                                                    <div className="flex items-center gap-1.5 text-xs text-gray-600">
+                                                        <Users size={12} />
+                                                        {discussion.interested_count}
+                                                        {discussion.is_interested && (
+                                                            <span className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#0D614E] text-[11px] font-medium">
+                                                                Interested
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-600">
+                                                    {formatDate(discussion.created_at)}
+                                                </td>
+                                                <td className="px-4 py-3">{renderActions(discussion)}</td>
+                                            </tr>
+                                        ))}
                                     </tbody>
                                 </table>
                             </div>
 
                             <div className="lg:hidden divide-y divide-gray-100">
-                                {filteredDiscussions.map((discussion) => {
-                                    const interestState = getInterestState(discussion, currentDoctor.id);
-                                    const canExpressInterest =
-                                        discussion.panel_discussion_status === "pending" && interestState !== "interested";
-                                    const isPending = discussion.panel_discussion_status === "pending";
-                                    return (
-                                        <div
-                                            key={discussion.panel_discussion_id}
-                                            className={`p-3.5 ${isPending ? "bg-purple-50/90 border-l-4 border-purple-400" : ""}`}
-                                        >
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div className="flex items-center gap-2.5 min-w-0">
-                                                    <div className="w-8 h-8 rounded-full bg-emerald-50 text-[#0D614E] text-xs font-semibold flex items-center justify-center shrink-0">
-                                                        {getInitials(discussion.doctor_name)}
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <p className="text-sm font-medium text-gray-800 truncate">{discussion.doctor_name}</p>
-                                                        <p className="text-xs text-gray-500">{discussion.specialization || "Ayurveda"}</p>
-                                                    </div>
-                                                </div>
-                                                <StatusBadge status={discussion.panel_discussion_status} />
+                                {tableDiscussions.map((discussion) => (
+                                    <div key={discussion.id} className={`p-3.5 ${discussion.status === "open" ? "bg-emerald-50/40" : ""}`}>
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-medium text-gray-800">{discussion.title || "Untitled discussion"}</p>
+                                                <p className="text-xs text-gray-500 mt-0.5">{discussion.initiated_by?.name || "Doctor"}</p>
                                             </div>
-                                            <p className="mt-2 text-sm text-gray-600 leading-5">
-                                                {discussion.is_panel_discussion_description || "No discussion description provided."}
-                                            </p>
-                                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
-                                                <span>{interestedCount(discussion)} interested</span>
-                                                {discussion.meeting_date && <span>{formatDate(discussion.meeting_date)}</span>}
-                                                {interestState === "interested" && (
-                                                    <span className="text-[#0D614E] font-medium">Interested</span>
-                                                )}
-                                            </div>
-                                            <div className="mt-2.5 flex gap-2">
-                                                <Link
-                                                    to={`/doctor/panel-discussion/${discussion.panel_discussion_id}`}
-                                                    className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-700"
-                                                >
-                                                    <Eye size={13} />
-                                                    View
-                                                </Link>
-                                                {canExpressInterest && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleInterest(discussion.panel_discussion_id)}
-                                                        disabled={Boolean(interestLoadingId)}
-                                                        className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D614E] text-white text-xs font-medium disabled:opacity-60"
-                                                    >
-                                                        {interestLoadingId === discussion.panel_discussion_id ? (
-                                                            <RefreshCw size={13} className="animate-spin" />
-                                                        ) : (
-                                                            <Heart size={13} />
-                                                        )}
-                                                        I'm Interested
-                                                    </button>
-                                                )}
-                                            </div>
+                                            <StatusBadge status={discussion.status} />
                                         </div>
-                                    );
-                                })}
+                                        <p className="mt-2 text-sm text-gray-600 leading-5">
+                                            {discussion.description || "No discussion description provided."}
+                                        </p>
+                                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
+                                            <span>{discussion.interested_count} interested</span>
+                                            <span>{formatDate(discussion.created_at)}</span>
+                                            {discussion.is_interested && <span className="text-[#0D614E] font-medium">Interested</span>}
+                                        </div>
+                                        <div className="mt-2.5">{renderActions(discussion)}</div>
+                                    </div>
+                                ))}
                             </div>
                         </>
+                    )}
+
+                    {!isLoading && count > 0 && (
+                        <div className="flex items-center justify-between px-4 py-2.5 border-t border-gray-100">
+                            <span className="text-xs text-gray-400">
+                                Page {page} of {totalPages} · {count} discussion{count === 1 ? "" : "s"}
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                                    disabled={page <= 1 || isLoading}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm border border-gray-200 rounded-md text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                                >
+                                    <ChevronLeft size={14} /> Prev
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setPage((prev) => prev + 1)}
+                                    disabled={page >= totalPages || isLoading}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm border border-gray-200 rounded-md text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                                >
+                                    Next <ChevronRight size={14} />
+                                </button>
+                            </div>
+                        </div>
                     )}
                 </div>
             </div>
