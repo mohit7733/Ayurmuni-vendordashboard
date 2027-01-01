@@ -18,7 +18,7 @@ import {
     Upload, Image, File, X, Video, ClipboardList, Wind, Droplets,
     Scale, ThermometerSun, IndianRupee, Phone, VideoIcon, Clock3,
     UserCircle, FolderOpen, Calendar as CalendarIcon, CheckSquare,
-    Building, Home, Shield, Eye, Printer, Share2, MoreVertical,
+    Building, Home, Shield, Eye, Printer, Share2, MoreVertical, Send, Inbox,
     Search, Filter, DownloadCloud, Printer as PrintIcon, Edit3,
     Package,
     Hash,
@@ -41,6 +41,11 @@ import DoctorQAPanelPremium from './questionsforpatient';
 import DoctorVideoCall from '../videocall/DoctorVideoCall';
 import DietProgress from './dietprogress';
 import { BiFoodMenu } from 'react-icons/bi';
+import ReferralPanel, { ReferralHistoryList } from './referral/ReferralPanel';
+import SharedReferralRecords from './referral/SharedReferralRecords';
+import PreviousDoctorPrescriptions from './referral/PreviousDoctorPrescriptions';
+import { mergePatientReferrals } from './referral/referralData';
+import { referralService } from '../../../services/referralService';
 // import html2canvas from 'html2canvas';
 // import jsPDF from 'jspdf';
 
@@ -597,7 +602,7 @@ const VitalsCard = ({ vitals }) => {
 };
 
 // Prescription Template Component for PDF
-const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, patient, date, dietPlans = [], packages = [] }, ref) => {
+const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, patient, date, dietPlans = [], packages = [], referrals = [] }, ref) => {
     const calculateAge = (dob) => {
         if (!dob) return 'N/A';
         return new Date().getFullYear() - new Date(dob).getFullYear();
@@ -984,6 +989,37 @@ const PrescriptionTemplate = React.forwardRef(({ appointment, formData, doctor, 
                     </div>
                 )}
 
+                {referrals.length > 0 && (
+                    <div className="mb-8">
+                        <div className="rounded-xl border border-[#0D614E]/20 p-6 bg-white shadow-sm">
+                            <div className="flex items-center gap-3 mb-4">
+                                <div className="w-8 h-8 bg-[#0D614E]/10 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5">
+                                    <Share2 className="w-5 h-5 text-[#0D614E]/70" />
+                                </div>
+                                <h3 className="text-lg font-bold text-gray-900">Referrals</h3>
+                            </div>
+                            <div className="space-y-3">
+                                {referrals.map((referral) => (
+                                    <div key={referral.id} className="rounded-lg border border-emerald-100 bg-emerald-50/50 p-4">
+                                        <p className="text-sm font-semibold text-gray-900">
+                                            {referral.type === 'allopathy'
+                                                ? `Allopathy referral · ${referral.specialty}`
+                                                : `${referral.type === 'diet' ? 'Diet referral' : 'Doctor referral'} · ${referral.referredTo?.name || 'Specialist'}`}
+                                        </p>
+                                        <p className="text-sm text-gray-700 mt-1">Reason: {referral.reason}</p>
+                                        {referral.notes && <p className="text-sm text-gray-600 mt-1">Notes: {referral.notes}</p>}
+                                        {referral.slot && (
+                                            <p className="text-sm text-gray-600 mt-1">
+                                                Appointment: {referral.slot.date} · {String(referral.slot.start_time).slice(0, 5)} – {String(referral.slot.end_time).slice(0, 5)}
+                                            </p>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {/* FOLLOW-UP APPOINTMENT */}
                 {formData.follow_up?.schedule && formData.follow_up?.date && (
                     <div className="mb-8">
@@ -1198,6 +1234,9 @@ const AppointmentDetail = ({ videodetails }) => {
         description: '',
     });
     const [creatingPanelDiscussion, setCreatingPanelDiscussion] = useState(false);
+    const [showPanelDiscussionSection, setShowPanelDiscussionSection] = useState(false);
+    const [showReferralSection, setShowReferralSection] = useState(false);
+    const [showPrescriptionForm, setShowPrescriptionForm] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [showCall, setshowCall] = useState(false)
     const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1244,6 +1283,13 @@ const AppointmentDetail = ({ videodetails }) => {
     const [patientPackages, setPatientPackages] = useState([]);
     const [packagesLoading, setPackagesLoading] = useState(false);
     const [patientDocument, setPatientDocument] = useState([]);
+    const [referrals, setReferrals] = useState([]);
+    const [referralsLoaded, setReferralsLoaded] = useState(false);
+    const [sharedReferralRecords, setSharedReferralRecords] = useState(null);
+    const [sharedReferralRecordsList, setSharedReferralRecordsList] = useState([]);
+    const [sharedRecordsLoading, setSharedRecordsLoading] = useState(false);
+    const [previousDoctorPrescriptions, setPreviousDoctorPrescriptions] = useState([]);
+    const [previousDoctorPrescriptionsLoading, setPreviousDoctorPrescriptionsLoading] = useState(false);
     const [loader, setloader] = useState(false)
     const [showUploadModal, setShowUploadModal] = useState(false);
     const [selectedUploadFiles, setSelectedUploadFiles] = useState([]);
@@ -1264,7 +1310,202 @@ const AppointmentDetail = ({ videodetails }) => {
 
     useEffect(() => {
         fetchAppointmentDetails();
+        setShowPanelDiscussionSection(false);
+        setShowReferralSection(false);
+        setShowPrescriptionForm(false);
+        setSharedReferralRecords(null);
+        setSharedReferralRecordsList([]);
+        setPreviousDoctorPrescriptions([]);
     }, [appointmentId]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const patientId = appointment?.patient?.id;
+        const loadReferrals = async () => {
+            if (!appointment?.id) {
+                setReferrals([]);
+                setReferralsLoaded(false);
+                return;
+            }
+            setReferralsLoaded(false);
+            try {
+                const referralParams = {
+                    patient_id: patientId || undefined,
+                    page: 1,
+                    page_size: 100,
+                    ordering: 'newest',
+                };
+                const [outgoing, incoming] = await Promise.allSettled([
+                    referralService.listOutgoingReferrals({
+                        ...referralParams,
+                        direction: 'outgoing',
+                    }),
+                    referralService.listIncomingReferrals(referralParams),
+                ]);
+                if (!cancelled) {
+                    const items = [];
+                    if (outgoing.status === 'fulfilled') {
+                        (outgoing.value.errors || []).forEach((error) => {
+                            notifyApiError(error, 'Unable to load referrals');
+                        });
+                        items.push(...(outgoing.value.items || []).map((item) => ({ ...item, direction: 'outgoing' })));
+                    } else {
+                        notifyApiError(outgoing.reason, 'Unable to load referrals');
+                    }
+                    if (incoming.status === 'fulfilled') {
+                        items.push(...(incoming.value.items || []).map((item) => ({ ...item, direction: 'incoming' })));
+                    }
+                    setReferrals(mergePatientReferrals(items));
+                    setReferralsLoaded(true);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    notifyApiError(error, 'Unable to load referrals');
+                    setReferrals([]);
+                    setReferralsLoaded(true);
+                }
+            }
+        };
+        loadReferrals();
+        return () => {
+            cancelled = true;
+        };
+    }, [appointment?.patient?.id, appointment?.id]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const SHARED_RECORD_STATUSES = ['pending_patient_confirmation', 'awaiting_payment', 'booked'];
+        const appointmentId = appointment?.id;
+
+        const loadSharedReferralRecords = async () => {
+            if (!appointmentId) {
+                setSharedReferralRecords(null);
+                setSharedReferralRecordsList([]);
+                return;
+            }
+            if (!referralsLoaded) {
+                setSharedReferralRecords(null);
+                setSharedReferralRecordsList([]);
+                return;
+            }
+            setSharedRecordsLoading(true);
+            try {
+                const seenReferralIds = new Set();
+                const relatedReferrals = (referrals || []).filter((item) => {
+                    const relatedToAppointment = item.appointmentId === appointmentId || item.referredAppointmentId === appointmentId;
+                    if (!relatedToAppointment || !item.id || item.type === 'allopathy' || !SHARED_RECORD_STATUSES.includes(item.status) || seenReferralIds.has(item.id)) {
+                        return false;
+                    }
+                    seenReferralIds.add(item.id);
+                    return true;
+                });
+                const appointmentReferralId = appointment?.referral_id || appointment?.source_referral_id || appointment?.referral?.id;
+                if (!relatedReferrals.length && appointmentReferralId) {
+                    relatedReferrals.push({
+                        id: appointmentReferralId,
+                        type: appointment?.referral_type === 'diet' ? 'diet' : 'doctor',
+                        referredBy: appointment?.referring_doctor_name || appointment?.referral?.referring_doctor_name || '',
+                        reason: appointment?.referral_reason || appointment?.referral?.reason || '',
+                    });
+                }
+
+                if (!relatedReferrals.length) {
+                    if (!cancelled) {
+                        setSharedReferralRecords(null);
+                        setSharedReferralRecordsList([]);
+                    }
+                    return;
+                }
+
+                const loadedResults = await Promise.allSettled(relatedReferrals.map(async (referral) => {
+                    const records = await referralService.getSharedRecords(referral.id, {
+                        referral_type: referral.type === 'diet' ? 'diet' : 'doctor',
+                    });
+                    return {
+                        ...records,
+                        referralId: referral.id,
+                        direction: referral.direction || (referral.referredAppointmentId === appointmentId ? 'incoming' : 'outgoing'),
+                        referredToName: referral.referredTo?.name || referral.specialty || '',
+                        sharedBy: records?.sharedBy || referral.referredBy || '',
+                        reason: records?.reason || referral.reason || '',
+                    };
+                }));
+                const seenLoadedIds = new Set();
+                const loadedRecords = loadedResults
+                    .filter((result) => result.status === 'fulfilled')
+                    .map((result) => result.value)
+                    .filter((records) => {
+                        const key = records?.referralId || `${records?.sharedBy || ''}-${records?.reason || ''}`;
+                        if (!key || seenLoadedIds.has(key)) return false;
+                        seenLoadedIds.add(key);
+                        return true;
+                    });
+                const failedResult = loadedResults.find((result) => result.status === 'rejected');
+                if (!loadedRecords.length && failedResult) {
+                    throw failedResult.reason;
+                }
+
+                if (!cancelled) {
+                    setSharedReferralRecordsList(loadedRecords);
+                    const incomingRecords = loadedRecords.find((item) =>
+                        relatedReferrals.find((referral) => referral.id === item.referralId)?.referredAppointmentId === appointmentId
+                    ) || loadedRecords[0] || null;
+                    setSharedReferralRecords(incomingRecords);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setSharedReferralRecords(null);
+                    setSharedReferralRecordsList([]);
+                    notifyApiError(error, 'Unable to load shared patient records');
+                }
+            } finally {
+                if (!cancelled) setSharedRecordsLoading(false);
+            }
+        };
+
+        loadSharedReferralRecords();
+        return () => {
+            cancelled = true;
+        };
+    }, [appointment?.id, appointment?.referral_id, appointment?.source_referral_id, appointment?.referral?.id, appointment?.referral_type, appointment?.referring_doctor_name, appointment?.referral?.referring_doctor_name, appointment?.referral_reason, appointment?.referral?.reason, referrals, referralsLoaded]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const patientId = appointment?.patient?.id;
+        const referred = appointment?.is_referred === true || appointment?.is_referred === 'true' || appointment?.is_referred === 1;
+        const role = String(appointment?.referral_role || '').toLowerCase();
+        const isReferredSide = referred && role !== 'referring';
+
+        const loadPreviousDoctorPrescriptions = async () => {
+            if (!patientId || !isReferredSide) {
+                setPreviousDoctorPrescriptions([]);
+                setPreviousDoctorPrescriptionsLoading(false);
+                return;
+            }
+            setPreviousDoctorPrescriptionsLoading(true);
+            try {
+                const prescriptions = await doctorService.getPreviousDoctorPrescriptions(patientId);
+                if (!cancelled) {
+                    const currentAppointmentId = appointment?.id;
+                    setPreviousDoctorPrescriptions(
+                        (prescriptions || []).filter((item) => item?.appointment_id !== currentAppointmentId)
+                    );
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setPreviousDoctorPrescriptions([]);
+                    notifyApiError(error, 'Unable to load previous doctor prescriptions');
+                }
+            } finally {
+                if (!cancelled) setPreviousDoctorPrescriptionsLoading(false);
+            }
+        };
+
+        loadPreviousDoctorPrescriptions();
+        return () => {
+            cancelled = true;
+        };
+    }, [appointment?.id, appointment?.patient?.id, appointment?.is_referred, appointment?.referral_role]);
 
     useEffect(() => {
         skipDraftSaveRef.current = true;
@@ -1284,6 +1525,7 @@ const AppointmentDetail = ({ videodetails }) => {
             setSearch(draft.search || '');
             setShowAddMed(Boolean(draft.showAddMed));
             setDraftRestored(true);
+            setShowPrescriptionForm(true);
         } else {
             setFormData(normalizePrescriptionForm());
             setSelecteddietplan(null);
@@ -1433,6 +1675,13 @@ const AppointmentDetail = ({ videodetails }) => {
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab]);
+
+    useEffect(() => {
+        if (!referralsLoaded || activeTab !== 'shared-history') return;
+        const referred = appointment?.is_referred === true || appointment?.is_referred === 'true' || appointment?.is_referred === 1;
+        const hasHistory = (referrals || []).some((item) => item.appointmentId === appointment?.id || item.referredAppointmentId === appointment?.id);
+        if (!referred && !hasHistory) setActiveTab('prescription');
+    }, [activeTab, appointment?.id, appointment?.is_referred, referrals, referralsLoaded]);
 
     useEffect(() => {
         const catalog = fullPackageCatalogRef.current.length ? fullPackageCatalogRef.current : packageCatalog;
@@ -1830,6 +2079,7 @@ const AppointmentDetail = ({ videodetails }) => {
             setSelectedPackage(hydrateSelectedPackage(firstPackage));
             setPackageSearchQuery(firstPackage?.name || '');
             setEditingPrescriptionId(record?.id || null);
+            setShowPrescriptionForm(true);
             setEditingAppointmentId(record?.appointment_id || record?.appointment || appointment?.id || null);
             setEditingPrescriptionStatus(record?.status || "sent");
             setOriginalPrescriptionItems(mappedItems);
@@ -2343,16 +2593,87 @@ const AppointmentDetail = ({ videodetails }) => {
     const initials = getInitials(patient?.first_name, patient?.last_name);
     const ConsultationIcon = CONSULTATION_TYPES[appointment?.consultation_type]?.icon || Video;
     const consultationLabel = CONSULTATION_TYPES[appointment?.consultation_type]?.label || appointment?.consultation_type;
+    const panelDiscussionSelected = hasPanelDiscussion(appointment);
+    const referredAppointment = appointment?.is_referred === true || appointment?.is_referred === 'true' || appointment?.is_referred === 1;
+    const referralRole = referredAppointment
+        ? (String(appointment?.referral_role || '').toLowerCase() === 'referring' ? 'referring' : 'referred')
+        : null;
+    const incomingReferralForAppointment = referrals.find((item) =>
+        item.referredAppointmentId && item.referredAppointmentId === appointment?.id
+    ) || null;
+    const outgoingReferralForAppointment = referrals.find((item) =>
+        item.appointmentId && item.appointmentId === appointment?.id && item.direction === 'outgoing'
+    ) || referrals.find((item) => item.appointmentId && item.appointmentId === appointment?.id) || null;
+    const referringDoctorName = sharedReferralRecords?.sharedBy
+        || incomingReferralForAppointment?.referredBy
+        || appointment?.referring_doctor_name
+        || appointment?.referral?.referring_doctor_name
+        || '';
+    const currentAppointmentReferrals = referrals.filter((item) =>
+        item.appointmentId === appointment?.id || item.referredAppointmentId === appointment?.id
+    );
+    const appointmentReferralHistory = referrals.filter((item) => {
+        const currentId = appointment?.id;
+        if (!currentId) return false;
+        return item.appointmentId === currentId || item.referredAppointmentId === currentId;
+    }).filter((item, index, list) => item?.id && list.findIndex((entry) => entry.id === item.id) === index);
+    const referredTargetNames = [...new Set(
+        appointmentReferralHistory
+            .filter((item) => item.direction === 'outgoing' || item.appointmentId === appointment?.id)
+            .map((item) => item.referredTo?.name || item.specialty || '')
+            .filter(Boolean)
+    )];
+    const referredToDoctorName = referredTargetNames.length <= 1
+        ? (referredTargetNames[0] || outgoingReferralForAppointment?.referredTo?.name || outgoingReferralForAppointment?.specialty || '')
+        : referredTargetNames.length === 2
+            ? `${referredTargetNames[0]} and ${referredTargetNames[1]}`
+            : `${referredTargetNames.slice(0, -1).join(', ')}, and ${referredTargetNames[referredTargetNames.length - 1]}`;
+    const uniqueSharedReferralRecords = sharedReferralRecordsList.filter((records, index, list) => {
+        const key = records?.referralId || `${records?.sharedBy || ''}-${records?.reason || ''}`;
+        return key && list.findIndex((entry) => (entry?.referralId || `${entry?.sharedBy || ''}-${entry?.reason || ''}`) === key) === index;
+    });
+    const displaySharedReferralRecords = uniqueSharedReferralRecords.reduce((groups, records) => {
+        const fingerprint = [
+            (records.consultations || []).map((item) => item.id).filter(Boolean).sort().join(','),
+            (records.documents || []).map((item) => item.id || item.url).filter(Boolean).sort().join(','),
+        ].join('::');
+        const existing = groups.find((group) => group.fingerprint === fingerprint && group.direction === (records.direction || 'outgoing'));
+        if (existing) {
+            if (records.referredToName && !existing.sharedWithNames.includes(records.referredToName)) {
+                existing.sharedWithNames.push(records.referredToName);
+            }
+            if (records.reason && existing.records.reason && records.reason !== existing.records.reason && !String(existing.records.reason).includes(records.reason)) {
+                existing.records = { ...existing.records, reason: `${existing.records.reason}; ${records.reason}` };
+            }
+            return groups;
+        }
+        groups.push({
+            fingerprint,
+            direction: records.direction || 'outgoing',
+            sharedWithNames: records.referredToName ? [records.referredToName] : [],
+            records,
+        });
+        return groups;
+    }, []).map((group) => ({
+        ...group.records,
+        direction: group.direction,
+        sharedWith: group.sharedWithNames.length <= 1
+            ? (group.sharedWithNames[0] || '')
+            : group.sharedWithNames.length === 2
+                ? `${group.sharedWithNames[0]} and ${group.sharedWithNames[1]}`
+                : `${group.sharedWithNames.slice(0, -1).join(', ')}, and ${group.sharedWithNames[group.sharedWithNames.length - 1]}`,
+        outgoing: referralRole === 'referred' ? false : referralRole === 'referring' ? true : group.direction !== 'incoming',
+    }));
+    const showSharedHistoryTab = Boolean(referralRole) || appointmentReferralHistory.length > 0;
     const tabs = [
         { id: 'prescription', label: 'Prescription', icon: Pill },
+        ...(showSharedHistoryTab ? [{ id: 'shared-history', label: 'Shared Patient History', icon: Share2 }] : []),
         { id: 'questions', label: 'Questions', icon: Notebook },
         { id: 'diet-progress', label: 'Diet Progress', icon: Leaf },
         { id: 'history', label: 'History', icon: History },
         { id: 'documents', label: 'Documents', icon: FileHeart },
         // { id: 'billing', label: 'Billing', icon: IndianRupee },
     ];
-
-    const panelDiscussionSelected = hasPanelDiscussion(appointment);
     const panelDiscussionId = getPanelDiscussionId(appointment);
     const openPanelDiscussion = async () => {
         let discussionId = panelDiscussionId;
@@ -2387,7 +2708,7 @@ const AppointmentDetail = ({ videodetails }) => {
             <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
                 {/* Header */}
-                <div className={`rounded-2xl shadow-sm border px-6 py-5 mb-6 ${panelDiscussionSelected ? "bg-emerald-50 border-[#0D614E]" : "bg-white border-gray-100"}`}>
+                <div className={`rounded-2xl shadow-sm border px-6 py-5 mb-6 ${panelDiscussionSelected ? "bg-emerald-50 border-[#0D614E]" : referralRole === 'referring' ? "bg-emerald-50 border-emerald-200" : referralRole === 'referred' ? "bg-sky-50 border-sky-200" : "bg-white border-gray-100"}`}>
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div className="flex items-center gap-4">
                             <button onClick={() => navigate('/doctor/appointments')}
@@ -2397,6 +2718,19 @@ const AppointmentDetail = ({ videodetails }) => {
                             <div>
                                 <h1 className="text-xl font-bold text-gray-900">Appointment Details</h1>
                                 <p className="text-xs text-gray-400 font-mono mt-0.5">ID: {appointment?.id?.slice(0, 12)}...</p>
+                                {referralRole === 'referring' ? (
+                                    <p className="text-xs text-emerald-700 font-medium mt-1">
+                                        {referredToDoctorName
+                                            ? `You referred this patient to ${referredToDoctorName}. Open Shared Patient History for the referral details.`
+                                            : 'You referred this patient. Open Shared Patient History for the referral details.'}
+                                    </p>
+                                ) : referralRole === 'referred' ? (
+                                    <p className="text-xs text-sky-700 font-medium mt-1">
+                                        {referringDoctorName
+                                            ? `Referral received from ${referringDoctorName}. Open Shared Patient History for the records shared with you.`
+                                            : 'This visit was referred to you. Open Shared Patient History for the records shared with you.'}
+                                    </p>
+                                ) : null}
                             </div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -2410,6 +2744,18 @@ const AppointmentDetail = ({ videodetails }) => {
                                 appointment?.status &&
                                 <StatusBadge status={appointment?.status} />
                             }
+                            {referralRole === 'referring' && (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold border border-emerald-200">
+                                    <Send className="w-3.5 h-3.5" />
+                                    Referred by me
+                                </span>
+                            )}
+                            {referralRole === 'referred' && (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-100 text-sky-800 text-xs font-semibold border border-sky-200">
+                                    <Inbox className="w-3.5 h-3.5" />
+                                    Referral received
+                                </span>
+                            )}
                             {panelDiscussionSelected && (
                                 <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#0D614E] text-white text-xs font-semibold">
                                     PD selected
@@ -2584,7 +2930,7 @@ const AppointmentDetail = ({ videodetails }) => {
                             {/* Tabs */}
                             <div className="flex overflow-x-auto border-b border-gray-100 scrollbar-thin bg-gray-50/50">
                                 {tabs.map((tab, index) => {
-                                    if (type == "patient" && index == 0) return
+                                    if (type == "patient" && tab.id === 'prescription') return
                                     return <button key={tab.id} onClick={() => setActiveTab(tab.id)}
                                         className={`flex items-center gap-2 px-6 py-4 text-sm font-semibold whitespace-nowrap transition-all relative
                                             ${activeTab === tab.id ? 'text-[#0D614E]' : 'text-gray-500 hover:text-gray-700'}`}>
@@ -2599,7 +2945,6 @@ const AppointmentDetail = ({ videodetails }) => {
 
                             {/* Content Area */}
                             <div className="p-6 space-y-6 max-h-[calc(100%-280px)] overflow-y-auto">
-
                                 {/* Prescription Tab */}
                                 {activeTab === 'prescription' && (
                                     appointment?.status == "confirmed" || appointment?.status === "rescheduled" || editingPrescriptionId
@@ -2635,64 +2980,201 @@ const AppointmentDetail = ({ videodetails }) => {
                                                     </button>
                                                 </div>
                                             )}
-                                            {/* Panel Discussion */}
-                                            <div className={`p-5 rounded-2xl border ${panelDiscussionSelected ? "bg-emerald-100 border-[#0D614E] ring-2 ring-[#0D614E]/30" : "bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-100"}`}>
-                                                <label className="flex items-center gap-3 cursor-pointer">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={panelDiscussionSelected || panelDiscussionForm.enabled}
-                                                        disabled={panelDiscussionSelected}
-                                                        onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, enabled: e.target.checked }))}
-                                                        className="w-4 h-4 rounded accent-emerald-600"
-                                                    />
-                                                    <span className="text-sm font-semibold text-gray-700 flex items-center gap-2">
-                                                        <MessageCircle className="w-4 h-4 text-emerald-600" />
-                                                        {panelDiscussionSelected ? "PD selected" : "Create Panel Discussion"}
-                                                    </span>
-                                                </label>
-                                                {panelDiscussionSelected && (
-                                                    <div className="mt-3 pl-7">
-                                                        <button
-                                                            type="button"
-                                                            onClick={openPanelDiscussion}
-                                                            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d]"
-                                                        >
-                                                            <Eye className="w-4 h-4" />
-                                                            View this PD
-                                                        </button>
+                                            {/* Optional: Panel Discussion */}
+                                            <div className={`rounded-xl border overflow-hidden transition-colors ${showPanelDiscussionSection ? 'border-emerald-200 bg-white' : 'border-gray-200 bg-gray-50/70'}`}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowPanelDiscussionSection((prev) => !prev)}
+                                                    className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-white transition-colors"
+                                                    aria-expanded={showPanelDiscussionSection}
+                                                >
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center flex-shrink-0">
+                                                            <MessageCircle className="w-4 h-4 text-[#0D614E]" />
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <p className="text-sm font-semibold text-gray-800">Panel discussion</p>
+                                                                <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-white border border-gray-200 text-gray-500">Optional</span>
+                                                                {panelDiscussionSelected && (
+                                                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#0D614E] text-white">Created</span>
+                                                                )}
+                                                            </div>
+                                                            <p className="text-xs text-gray-500 mt-0.5">
+                                                                Discuss this patient with other doctors. Open only if you want to start a panel discussion.
+                                                            </p>
+                                                        </div>
                                                     </div>
-                                                )}
-                                                {!panelDiscussionSelected && panelDiscussionForm.enabled && (
-                                                    <div className="mt-4 space-y-3 pl-7">
-                                                        <input
-                                                            type="text"
-                                                            placeholder="Discussion title"
-                                                            value={panelDiscussionForm.title}
-                                                            onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, title: e.target.value }))}
-                                                            className="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                                        />
-                                                        <textarea
-                                                            rows={3}
-                                                            placeholder="Discussion topic or question"
-                                                            value={panelDiscussionForm.description}
-                                                            onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, description: e.target.value }))}
-                                                            className="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
-                                                        />
-                                                        <div className="flex justify-end">
-                                                            <button
-                                                                type="button"
-                                                                onClick={handleCreatePanelDiscussion}
-                                                                disabled={creatingPanelDiscussion}
-                                                                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d] disabled:opacity-50"
-                                                            >
-                                                                {creatingPanelDiscussion ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                                                                {creatingPanelDiscussion ? 'Creating...' : 'Create Discussion'}
-                                                            </button>
+                                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                                        <span className="hidden sm:inline text-xs font-semibold text-[#0D614E]">
+                                                            {showPanelDiscussionSection ? 'Hide' : 'Show'}
+                                                        </span>
+                                                        <span className={`w-8 h-8 rounded-lg border border-gray-200 bg-white text-gray-500 flex items-center justify-center transition-transform ${showPanelDiscussionSection ? 'rotate-180' : ''}`}>
+                                                            <ChevronDown className="w-4 h-4" />
+                                                        </span>
+                                                    </div>
+                                                </button>
+
+                                                {showPanelDiscussionSection && (
+                                                    <div className="px-4 pb-4 border-t border-gray-100 bg-white">
+                                                        <div className="pt-4">
+                                                            <div className="flex items-center justify-between gap-4">
+                                                                <div className="min-w-0">
+                                                                    <p className="text-sm font-semibold text-gray-800">
+                                                                        {panelDiscussionSelected ? 'Panel discussion created' : 'Create a panel discussion'}
+                                                                    </p>
+                                                                    <p className="text-xs text-gray-500 mt-1">
+                                                                        {panelDiscussionSelected
+                                                                            ? 'This appointment already has a panel discussion. You can open it from here.'
+                                                                            : 'Turn this on, add a title and topic, then create the discussion.'}
+                                                                    </p>
+                                                                </div>
+                                                                {panelDiscussionSelected ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={openPanelDiscussion}
+                                                                        className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d] flex-shrink-0"
+                                                                    >
+                                                                        <Eye className="w-4 h-4" />
+                                                                        View PD
+                                                                    </button>
+                                                                ) : (
+                                                                    <button
+                                                                        type="button"
+                                                                        role="switch"
+                                                                        aria-checked={panelDiscussionForm.enabled}
+                                                                        onClick={() => setPanelDiscussionForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                                                                        className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${panelDiscussionForm.enabled ? 'bg-[#0D614E]' : 'bg-gray-300'}`}
+                                                                    >
+                                                                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${panelDiscussionForm.enabled ? 'translate-x-5' : ''}`} />
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                            {!panelDiscussionSelected && panelDiscussionForm.enabled && (
+                                                                <div className="mt-3 space-y-3">
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="Discussion title"
+                                                                        value={panelDiscussionForm.title}
+                                                                        onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, title: e.target.value }))}
+                                                                        className="w-full px-4 py-2.5 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                                                    />
+                                                                    <textarea
+                                                                        rows={3}
+                                                                        placeholder="Discussion topic or question"
+                                                                        value={panelDiscussionForm.description}
+                                                                        onChange={(e) => setPanelDiscussionForm((prev) => ({ ...prev, description: e.target.value }))}
+                                                                        className="w-full px-4 py-2.5 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                                                                    />
+                                                                    <div className="flex justify-end">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={handleCreatePanelDiscussion}
+                                                                            disabled={creatingPanelDiscussion}
+                                                                            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D614E] text-white text-sm font-semibold hover:bg-[#0a4a3d] disabled:opacity-50"
+                                                                        >
+                                                                            {creatingPanelDiscussion ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                                                                            {creatingPanelDiscussion ? 'Creating...' : 'Create Discussion'}
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 )}
                                             </div>
 
+                                            {/* Optional: Referral */}
+                                            <div className={`rounded-xl border overflow-hidden transition-colors ${showReferralSection ? 'border-sky-200 bg-white' : 'border-gray-200 bg-gray-50/70'}`}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowReferralSection((prev) => !prev)}
+                                                    className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-white transition-colors"
+                                                    aria-expanded={showReferralSection}
+                                                >
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center flex-shrink-0">
+                                                            <Share2 className="w-4 h-4 text-sky-700" />
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <p className="text-sm font-semibold text-gray-800">Referral</p>
+                                                                <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-white border border-gray-200 text-gray-500">Optional</span>
+                                                                {currentAppointmentReferrals.length > 0 && (
+                                                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                                                                        {currentAppointmentReferrals.length} referral{currentAppointmentReferrals.length !== 1 ? 's' : ''}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <p className="text-xs text-gray-500 mt-0.5">
+                                                                Send this patient to another doctor, dietitian, or allopathy specialist. Open only if you want to refer.
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                                        <span className="hidden sm:inline text-xs font-semibold text-sky-700">
+                                                            {showReferralSection ? 'Hide' : 'Show'}
+                                                        </span>
+                                                        <span className={`w-8 h-8 rounded-lg border border-gray-200 bg-white text-gray-500 flex items-center justify-center transition-transform ${showReferralSection ? 'rotate-180' : ''}`}>
+                                                            <ChevronDown className="w-4 h-4" />
+                                                        </span>
+                                                    </div>
+                                                </button>
+
+                                                {showReferralSection && (
+                                                    <div className="px-4 pb-4 pt-4 border-t border-gray-100 bg-white">
+                                                        <ReferralPanel
+                                                            appointment={appointment}
+                                                            patient={patient}
+                                                            doctor={doctor}
+                                                            patientHistory={patientHistory}
+                                                            patientDocuments={patientDocument}
+                                                            referrals={referrals}
+                                                            canCreate={type !== 'patient'}
+                                                            onReferralsChange={setReferrals}
+                                                            embedded
+                                                            hideHeader
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            {/* Prescription form */}
+                                            <div className={`rounded-xl border overflow-hidden transition-colors ${showPrescriptionForm || editingPrescriptionId ? 'border-emerald-200 bg-white' : 'border-gray-200 bg-gray-50/70'}`}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowPrescriptionForm((prev) => !prev)}
+                                                    className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-white transition-colors"
+                                                    aria-expanded={Boolean(showPrescriptionForm || editingPrescriptionId)}
+                                                >
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center flex-shrink-0">
+                                                            <FileText className="w-4 h-4 text-[#0D614E]" />
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <p className="text-sm font-semibold text-gray-800">Prescription</p>
+                                                                {editingPrescriptionId && (
+                                                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Editing</span>
+                                                                )}
+                                                            </div>
+                                                            <p className="text-xs text-gray-500 mt-0.5">
+                                                                Add complaint, diagnosis, medicines, and advice. Open this form to write the prescription.
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                                        <span className="hidden sm:inline text-xs font-semibold text-[#0D614E]">
+                                                            {showPrescriptionForm || editingPrescriptionId ? 'Hide' : 'Show'}
+                                                        </span>
+                                                        <span className={`w-8 h-8 rounded-lg border border-gray-200 bg-white text-gray-500 flex items-center justify-center transition-transform ${showPrescriptionForm || editingPrescriptionId ? 'rotate-180' : ''}`}>
+                                                            <ChevronDown className="w-4 h-4" />
+                                                        </span>
+                                                    </div>
+                                                </button>
+
+                                                {(showPrescriptionForm || editingPrescriptionId) && (
+                                                    <div className="px-4 pb-4 pt-4 border-t border-gray-100 bg-white space-y-6">
                                             {/* Chief Complaint */}
                                             <div className="space-y-2">
                                                 <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
@@ -2807,6 +3289,20 @@ const AppointmentDetail = ({ videodetails }) => {
                                                     value={formData.family_history}
                                                     onChange={e => handleInputChange('family_history', e.target.value)}
                                                     placeholder="Family medical history..."
+                                                    className="w-full px-4 py-3 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none transition-all"
+                                                />
+                                            </div>
+                                            {/* Diagnosis */}
+                                            <div className="space-y-2">
+                                                <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                                    <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
+                                                    Diagnosis / Advice
+                                                </label>
+                                                <textarea
+                                                    rows={3}
+                                                    value={formData.diagnosis}
+                                                    onChange={e => handleInputChange('diagnosis', e.target.value)}
+                                                    placeholder="Primary diagnosis and treatment plan..."
                                                     className="w-full px-4 py-3 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none transition-all"
                                                 />
                                             </div>
@@ -3450,24 +3946,6 @@ const AppointmentDetail = ({ videodetails }) => {
                                                     </div>
                                                 ) : null}
                                             </div>
-
-
-
-                                            {/* Diagnosis */}
-                                            <div className="space-y-2">
-                                                <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                                                    <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
-                                                    Diagnosis / Advice
-                                                </label>
-                                                <textarea
-                                                    rows={3}
-                                                    value={formData.diagnosis}
-                                                    onChange={e => handleInputChange('diagnosis', e.target.value)}
-                                                    placeholder="Primary diagnosis and treatment plan..."
-                                                    className="w-full px-4 py-3 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none transition-all"
-                                                />
-                                            </div>
-
 
                                             {/* Diet Plan Picker */}
                                             <div className="space-y-3" ref={dietDropdownRef}>
@@ -4125,11 +4603,6 @@ const AppointmentDetail = ({ videodetails }) => {
                                                     </div>
                                                 )}
                                             </div>
-                                            
-
-
-
-
                                             <div className="space-y-2 relative">
                                                 <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                                                     <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
@@ -4447,6 +4920,9 @@ const AppointmentDetail = ({ videodetails }) => {
                                                         : (editingPrescriptionId ? "Update Prescription" : "Save Prescription")}
                                                 </button>
                                             </div>
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
                                         :
                                         // appointment?.status == "completed" ?
@@ -4502,6 +4978,72 @@ const AppointmentDetail = ({ videodetails }) => {
                                             </div>
                                         </div>
                                 )}
+                                {activeTab === 'prescription' && appointment?.status === 'completed' && type !== 'patient' && (
+                                    <ReferralPanel
+                                        appointment={appointment}
+                                        patient={patient}
+                                        doctor={doctor}
+                                        patientHistory={patientHistory}
+                                        patientDocuments={patientDocument}
+                                        referrals={referrals}
+                                        canCreate
+                                        onReferralsChange={setReferrals}
+                                    />
+                                )}
+                                {activeTab === 'prescription'
+                                    && type !== 'patient'
+                                    && appointment?.status !== 'completed'
+                                    && appointment?.status !== 'confirmed'
+                                    && appointment?.status !== 'rescheduled'
+                                    && currentAppointmentReferrals.length > 0 && (
+                                    <ReferralPanel
+                                        appointment={appointment}
+                                        patient={patient}
+                                        doctor={doctor}
+                                        patientHistory={patientHistory}
+                                        patientDocuments={patientDocument}
+                                        referrals={referrals}
+                                        canCreate={false}
+                                        onReferralsChange={setReferrals}
+                                    />
+                                )}
+                                {activeTab === 'shared-history' && (
+                                    <div className="space-y-4">
+                                        <div>
+                                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-2 mb-3">
+                                                <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+                                                Referral history
+                                            </p>
+                                            <p className="text-[11px] text-slate-500 mb-3">Showing referral history for this appointment only. Received referrals are blue. Referrals you sent are green.</p>
+                                            <ReferralHistoryList
+                                                referrals={appointmentReferralHistory}
+                                                currentDoctorId={appointment?.doctor?.id || appointment?.doctor_id}
+                                                emptyText="No referral history found for this appointment."
+                                            />
+                                        </div>
+                                        {referralRole === 'referred' ? (
+                                            <PreviousDoctorPrescriptions
+                                                prescriptions={previousDoctorPrescriptions}
+                                                loading={previousDoctorPrescriptionsLoading}
+                                                sharedBy={referringDoctorName}
+                                            />
+                                        ) : sharedRecordsLoading ? (
+                                            <SharedReferralRecords records={null} loading outgoing={referralRole === 'referring'} showConsultations showDocuments={false} />
+                                        ) : (
+                                            displaySharedReferralRecords.map((records) => (
+                                                <SharedReferralRecords
+                                                    key={records.referralId || records.sharedBy}
+                                                    records={records}
+                                                    outgoing={records.outgoing}
+                                                    sharedWith={records.sharedWith}
+                                                    showConsultations
+                                                    showDocuments={false}
+                                                />
+                                            ))
+                                        )}
+                                    </div>
+                                )}
+
                                 {activeTab === 'questions' && (
                                     <DoctorQAPanelPremium patientid={appointment?.patient?.id} />
                                 )}
@@ -4514,6 +5056,18 @@ const AppointmentDetail = ({ videodetails }) => {
                                 {activeTab === 'history' && (
                                     <>
                                         <div className="w-full space-y-4">
+                                            {/* <div className="mb-6">
+                                                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                                                    <div>
+                                                        <h2 className="text-2xl font-bold text-gray-900">Referrals</h2>
+                                                        <p className="text-sm text-gray-600 mt-1">
+                                                            {referrals.length} referral{referrals.length !== 1 ? 's' : ''} on record
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <ReferralHistoryList referrals={referrals} />
+                                            </div> */}
+
                                             {/* Header Section */}
                                             <div className="mb-6">
                                                 <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
@@ -5015,11 +5569,36 @@ const AppointmentDetail = ({ videodetails }) => {
                                                 ))}
                                             </div>
                                         }
+
+                                        {appointmentReferralHistory.some((item) => item.status === 'booked' && item.slot) && (
+                                            <div className="mb-6 mt-8 border-t border-gray-200 pt-8">
+                                                <div className="mb-4">
+                                                    <h2 className="text-2xl font-bold text-gray-900">Referral bookings</h2>
+                                                    <p className="text-sm text-gray-600 mt-1">Doctor and diet appointments booked from a referral</p>
+                                                </div>
+                                                <ReferralHistoryList
+                                                    referrals={appointmentReferralHistory.filter((item) => item.status === 'booked' && item.slot)}
+                                                    currentDoctorId={appointment?.doctor?.id || appointment?.doctor_id}
+                                                />
+                                            </div>
+                                        )}
                                     </>
                                 )}
                                 {/* Documents Tab */}
                                 {activeTab === 'documents' && (
                                     <div className="space-y-5">
+                                        {displaySharedReferralRecords
+                                            .filter((records) => !(records.outgoing && !(records.documents || []).length))
+                                            .map((records) => (
+                                            <SharedReferralRecords
+                                                key={`docs-${records.referralId || records.sharedBy}`}
+                                                records={records}
+                                                outgoing={records.outgoing}
+                                                sharedWith={records.sharedWith}
+                                                showConsultations={false}
+                                                showDocuments
+                                            />
+                                        ))}
                                         <div className="flex items-center justify-between">
                                             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-2">
                                                 <FileHeart className="w-3.5 h-3.5 text-emerald-600" />
@@ -5399,6 +5978,7 @@ const AppointmentDetail = ({ videodetails }) => {
                                     date={new Date()}
                                     dietPlans={selecteddietplan ? [selecteddietplan] : []}
                                     packages={selectedPackage ? [selectedPackage] : []}
+                                    referrals={referrals.filter((item) => item.appointmentId === appointment?.id)}
                                 />
                             </div>
                         </div>

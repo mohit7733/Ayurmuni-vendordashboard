@@ -248,6 +248,7 @@
 // src/services/doctorService.js
 import API from "./api";
 import { getApiErrorMessage } from "../utils/apiError";
+import { dedupeInflight } from "../utils/inflight";
 
 // Custom error handler for service methods
 const handleServiceError = (error, customMessage = "") => {
@@ -618,9 +619,12 @@ export const doctorService = {
                 data: null
             });
         }
-        return handleApiCall(
-            () => API.get(`/doctors/?type=${type}&id=${id}`),
-            "Failed to fetch appointment details"
+        return dedupeInflight(
+            `appointment-details:${type}:${id}`,
+            () => handleApiCall(
+                () => API.get(`/doctors/?type=${type}&id=${id}`),
+                "Failed to fetch appointment details"
+            )
         );
     },
 
@@ -632,9 +636,12 @@ export const doctorService = {
                 data: null
             });
         }
-        return handleApiCall(
-            () => API.get(`/packages/doctor/?view=purchases&status=active&patient_id=${patientId}`),
-            "Failed to fetch patient packages"
+        return dedupeInflight(
+            `patient-packages:${patientId}`,
+            () => handleApiCall(
+                () => API.get(`/packages/doctor/?view=purchases&status=active&patient_id=${patientId}`),
+                "Failed to fetch patient packages"
+            )
         );
     },
 
@@ -651,10 +658,77 @@ export const doctorService = {
     },
 
     getAppointmentprec: (pid, id) => {
-        return handleApiCall(
-            () => API.get(`/doctors/prescription/?patient_id=${pid || ''}&appointment_id=${id || ''}`),
-            "Failed to fetch prescription"
+        return dedupeInflight(
+            `prescription:${pid || ''}:${id || ''}`,
+            () => handleApiCall(
+                () => API.get(`/doctors/prescription/?patient_id=${pid || ''}&appointment_id=${id || ''}`),
+                "Failed to fetch prescription"
+            )
         );
+    },
+
+    getPatientHistory: (patientId, params = {}) => {
+        if (!patientId) {
+            return Promise.reject({
+                message: "Patient ID is required",
+                status: 400,
+                data: null
+            });
+        }
+        const query = new URLSearchParams({ patient_id: patientId });
+        if (params.page) query.set("page", String(params.page));
+        if (params.page_size) query.set("page_size", String(params.page_size));
+        return dedupeInflight(
+            `patient-history:${query.toString()}`,
+            () => handleApiCall(
+                () => API.get(`/doctors/patient-history/?${query.toString()}`),
+                "Failed to fetch patient history"
+            )
+        );
+    },
+
+    getPreviousDoctorPrescriptions: async (patientId) => {
+        if (!patientId) {
+            return Promise.reject({
+                message: "Patient ID is required",
+                status: 400,
+                data: null
+            });
+        }
+        const firstResponse = await doctorService.getPatientHistory(patientId, { page: 1, page_size: 100 });
+        const firstPayload = firstResponse?.data?.data || firstResponse?.data || {};
+        const prescriptions = Array.isArray(firstPayload.prescriptions) ? firstPayload.prescriptions : [];
+        const doctorByAppointment = new Map();
+        const doctorById = new Map();
+        const collectDoctors = (results = []) => {
+            results.forEach((item) => {
+                const doctor = item?.doctor && typeof item.doctor === "object" ? item.doctor : null;
+                const name = doctor?.full_name || `${doctor?.first_name || ""} ${doctor?.last_name || ""}`.trim();
+                if (item?.appointment_id && name) doctorByAppointment.set(String(item.appointment_id), name);
+                if (doctor?.id && name) doctorById.set(String(doctor.id), name);
+            });
+        };
+        collectDoctors(Array.isArray(firstPayload.results) ? firstPayload.results : []);
+
+        let nextPage = firstPayload.next ? 2 : null;
+        let guard = 0;
+        while (nextPage && guard < 10) {
+            const pageResponse = await doctorService.getPatientHistory(patientId, { page: nextPage, page_size: 100 });
+            const pagePayload = pageResponse?.data?.data || pageResponse?.data || {};
+            collectDoctors(Array.isArray(pagePayload.results) ? pagePayload.results : []);
+            nextPage = pagePayload.next ? nextPage + 1 : null;
+            guard += 1;
+        }
+
+        return prescriptions
+            .filter((item) => item && typeof item === "object")
+            .map((item) => ({
+                ...item,
+                doctorName:
+                    doctorByAppointment.get(String(item.appointment_id || ""))
+                    || doctorById.get(String(item.doctor_id || ""))
+                    || "Previous doctor",
+            }));
     },
 
     getAppointmentDoc: (type, id) => {
@@ -665,14 +739,17 @@ export const doctorService = {
                 data: null
             });
         }
-        return handleApiCall(
-            () => API.get(
-                `/doctors/appointments/documents/?${type !== "patient"
-                    ? `appointment_id=${id}`
-                    : `patient_id=${id}`
-                }`
-            ),
-            "Failed to fetch appointment documents"
+        return dedupeInflight(
+            `appointment-documents:${type}:${id}`,
+            () => handleApiCall(
+                () => API.get(
+                    `/doctors/appointments/documents/?${type !== "patient"
+                        ? `appointment_id=${id}`
+                        : `patient_id=${id}`
+                    }`
+                ),
+                "Failed to fetch appointment documents"
+            )
         );
     },
 
@@ -873,9 +950,12 @@ export const doctorService = {
         const query = new URLSearchParams();
         if (prakriti) query.append("prakriti", prakriti);
         const qs = query.toString();
-        return handleApiCall(
-            () => API.get(`/doctors/do-donts-templates/${qs ? `?${qs}` : ""}`),
-            "Failed to fetch do's and don'ts"
+        return dedupeInflight(
+            `do-donts:${prakriti || ''}`,
+            () => handleApiCall(
+                () => API.get(`/doctors/do-donts-templates/${qs ? `?${qs}` : ""}`),
+                "Failed to fetch do's and don'ts"
+            )
         );
     },
 

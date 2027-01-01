@@ -423,7 +423,8 @@ const PanelDiscussion = () => {
                                         </span>
                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
                                             <CalendarDays size={11} />
-                                            {formatDate(discussion.created_at)}
+                                            Created on : 
+                                            { " " + formatDate(discussion.created_at)}
                                         </span>
                                     </div>
                                 </div>

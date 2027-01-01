@@ -88,7 +88,10 @@ export const formatApiErrorData = (data, fallback = "") => {
         return [...new Set(fieldMessages)].join(" • ");
     }
 
-    const message = data.detail || data.message || (typeof data.error === "string" ? data.error : "");
+    const nestedErrorMessage = typeof data.error === "string"
+        ? data.error
+        : (typeof data.error?.message === "string" ? data.error.message : "");
+    const message = data.detail || data.message || nestedErrorMessage;
     if (typeof message === "string" && message.trim()) return message.trim();
     if (Array.isArray(message)) {
         const joined = message.map((item) => String(item || "").trim()).filter(Boolean).join(" • ");

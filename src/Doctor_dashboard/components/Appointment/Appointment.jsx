@@ -36,7 +36,9 @@ import {
     Filter,
     ChevronDown as ChevronDownIcon,
     ArrowUpDown,
-    Info
+    Info,
+    Send,
+    Inbox
 } from 'lucide-react';
 import { doctorService } from '../../../services/doctorService';
 import { findPanelDiscussionIdByAppointmentId, getPanelDiscussionId, getPanelDiscussionIdsByAppointment, hasPanelDiscussion } from '../../../services/panelDiscussionService';
@@ -97,6 +99,33 @@ const getStatusIcon = (status) => {
 // Rescheduled appointments are treated as confirmed for call, actions, and related UI.
 const isConfirmedLevelStatus = (status) => status === 'confirmed' || status === 'rescheduled';
 
+const isReferredAppointment = (appointment) =>
+    appointment?.is_referred === true || appointment?.is_referred === 'true' || appointment?.is_referred === 1;
+
+const getReferralRole = (appointment) => {
+    if (!isReferredAppointment(appointment)) return null;
+    const role = String(appointment?.referral_role || '').toLowerCase();
+    if (role === 'referring' || role === 'referred') return role;
+    return 'referred';
+};
+
+const REFERRAL_ROLE_THEME = {
+    referring: {
+        label: 'Referred by me',
+        rowClass: 'bg-emerald-50 hover:bg-emerald-100 shadow-[inset_4px_0_0_0_#10b981]',
+        badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        chip: 'bg-emerald-600 text-white',
+        Icon: Send,
+    },
+    referred: {
+        label: 'Referral received',
+        rowClass: 'bg-sky-50 hover:bg-sky-100 shadow-[inset_4px_0_0_0_#0ea5e9]',
+        badge: 'bg-sky-100 text-sky-800 border-sky-200',
+        chip: 'bg-sky-600 text-white',
+        Icon: Inbox,
+    },
+};
+
 const getCallStatus = (appointment) => {
     if (!isConfirmedLevelStatus(appointment.status)) {
         return null;
@@ -138,6 +167,14 @@ const getActionRowHighlight = (appointment) => {
         return {
             key: 'prescription_pending',
             rowClass: 'bg-amber-50 hover:bg-amber-100 shadow-[inset_4px_0_0_0_#f59e0b]',
+        };
+    }
+
+    const referralRole = getReferralRole(appointment);
+    if (referralRole) {
+        return {
+            key: referralRole,
+            rowClass: REFERRAL_ROLE_THEME[referralRole].rowClass,
         };
     }
 
@@ -200,6 +237,8 @@ const mapAppointment = (apt) => ({
     missed_by: apt.missed_by,
     is_panel_discussion: hasPanelDiscussion(apt),
     panel_discussion_id: getPanelDiscussionId(apt),
+    is_referred: isReferredAppointment(apt),
+    referral_role: getReferralRole(apt),
 });
 
 // ==================== REUSABLE COMPONENTS ====================
@@ -230,6 +269,18 @@ const StatusBadge = ({ status }) => {
         <span className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${config.color}`}>
             <Icon size={12} />
             <span>{config.label}</span>
+        </span>
+    );
+};
+
+const ReferralRoleBadge = ({ role }) => {
+    const theme = REFERRAL_ROLE_THEME[role];
+    if (!theme) return null;
+    const Icon = theme.Icon;
+    return (
+        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${theme.badge}`}>
+            <Icon size={12} />
+            {theme.label}
         </span>
     );
 };
@@ -626,6 +677,7 @@ const AppointmentsPage = () => {
     const [searchbydate, setsearchbydate] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
     const [typeFilter, setTypeFilter] = useState('all');
+    const [referralFilter, setReferralFilter] = useState('all');
     const [showActionModal, setShowActionModal] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(null);
     const [selectedAppointment, setSelectedAppointment] = useState(null);
@@ -769,7 +821,8 @@ const AppointmentsPage = () => {
     const sortedAppointments = useMemo(() => {
         let filtered = appointments.filter(apt => {
             const matchesType = typeFilter === 'all' || apt.consultation_type === typeFilter;
-            return matchesType;
+            const matchesReferral = referralFilter === 'all' || getReferralRole(apt) === referralFilter;
+            return matchesType && matchesReferral;
         });
 
         filtered.sort((a, b) => {
@@ -804,7 +857,16 @@ const AppointmentsPage = () => {
         });
 
         return filtered;
-    }, [appointments, typeFilter, sortBy, sortOrder]);
+    }, [appointments, typeFilter, referralFilter, sortBy, sortOrder]);
+
+    const referredCount = useMemo(
+        () => appointments.filter((apt) => getReferralRole(apt) === 'referred').length,
+        [appointments]
+    );
+    const referringCount = useMemo(
+        () => appointments.filter((apt) => getReferralRole(apt) === 'referring').length,
+        [appointments]
+    );
 
     const displayedAppointments = useMemo(() => {
         const startIndex = (currentPage - 1) * itemsPerPage;
@@ -1035,8 +1097,54 @@ const AppointmentsPage = () => {
                         </div>
                     </div>
 
+                    <div className="flex flex-col gap-3 mt-4 pt-4 border-t border-gray-100 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="inline-flex p-1 rounded-xl bg-gray-100 w-fit">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setReferralFilter('all');
+                                    setCurrentPage(1);
+                                }}
+                                className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${referralFilter === 'all' ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                            >
+                                All appointments
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setReferralFilter('referred');
+                                    setCurrentPage(1);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${referralFilter === 'referred' ? 'bg-sky-600 text-white shadow-sm' : 'text-sky-700 hover:text-sky-800'}`}
+                            >
+                                <Inbox size={14} />
+                                Referral received
+                                <span className={`min-w-[20px] px-1.5 py-0.5 rounded-full text-[11px] ${referralFilter === 'referred' ? 'bg-white/20 text-white' : 'bg-sky-100 text-sky-800'}`}>
+                                    {referredCount}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setReferralFilter('referring');
+                                    setCurrentPage(1);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${referralFilter === 'referring' ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-700 hover:text-emerald-800'}`}
+                            >
+                                <Send size={14} />
+                                Referred by me
+                                <span className={`min-w-[20px] px-1.5 py-0.5 rounded-full text-[11px] ${referralFilter === 'referring' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
+                                    {referringCount}
+                                </span>
+                            </button>
+                        </div>
+                        <p className="text-xs text-slate-500">
+                            Blue rows are referrals you received. Green rows are patients you referred.
+                        </p>
+                    </div>
+
                     {/* Active Filters Display */}
-                    {(searchTerm || statusFilter !== 'all' || typeFilter !== 'all') && (
+                    {(searchTerm || statusFilter !== 'all' || typeFilter !== 'all' || referralFilter !== 'all') && (
                         <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-gray-100">
                             <span className="text-sm text-gray-500">Active Filters:</span>
                             {searchTerm && (
@@ -1063,13 +1171,21 @@ const AppointmentsPage = () => {
                                     </button>
                                 </span>
                             )}
+                            {referralFilter !== 'all' && (
+                                <span className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded-full ${referralFilter === 'referring' ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'}`}>
+                                    {referralFilter === 'referring' ? 'Referred by me' : 'Referral received'}
+                                    <button onClick={() => setReferralFilter('all')} className="hover:opacity-80">
+                                        <X size={12} />
+                                    </button>
+                                </span>
+                            )}
                             <button
                                 onClick={() => {
                                     setSearchTerm('');
                                     setStatusFilter('all');
                                     setTypeFilter('all');
+                                    setReferralFilter('all');
                                     setCurrentPage(1);
-                                    setTypeFilter('all');
                                 }}
                                 className="text-xs text-[#0D614E] hover:underline"
                             >
@@ -1084,7 +1200,10 @@ const AppointmentsPage = () => {
                     {isLoading ? (
                         <LoadingSpinner />
                     ) : displayedAppointments.length === 0 ? (
-                        <EmptyState message="No appointments found matching your criteria" onRefresh={fetchAppointments} />
+                        <EmptyState
+                            message={referralFilter === 'referred' ? 'No received referral appointments found' : referralFilter === 'referring' ? 'No appointments referred by you found' : 'No appointments found matching your criteria'}
+                            onRefresh={fetchAppointments}
+                        />
                     ) : (
                         <>
                             <div className="overflow-x-auto">
@@ -1154,6 +1273,8 @@ const AppointmentsPage = () => {
                                             const canTakeAction = minutesUntilAppointment > 0;
                                             const rowHighlight = getActionRowHighlight(appointment);
                                             const panelDiscussionSelected = hasPanelDiscussion(appointment);
+                                            const referralRole = getReferralRole(appointment);
+                                            const referralTheme = referralRole ? REFERRAL_ROLE_THEME[referralRole] : null;
                                             const rowClass = panelDiscussionSelected
                                                 ? "bg-emerald-50 hover:bg-emerald-100 shadow-[inset_4px_0_0_0_#0D614E]"
                                                 : rowHighlight.rowClass;
@@ -1178,11 +1299,19 @@ const AppointmentsPage = () => {
                                                             <div>
                                                                 <p className="font-medium text-gray-800">{appointment.patient_name}</p>
                                                                 <p className="text-xs text-gray-400">{appointment.patient_email}</p>
-                                                                {panelDiscussionSelected && (
-                                                                    <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-[#0D614E] text-white text-[11px] font-semibold">
-                                                                        PD selected
-                                                                    </span>
-                                                                )}
+                                                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                                                    {/* {referralTheme && (
+                                                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${referralTheme.chip}`}>
+                                                                            <referralTheme.Icon size={10} />
+                                                                            {referralTheme.label}
+                                                                        </span>
+                                                                    )} */}
+                                                                    {panelDiscussionSelected && (
+                                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#0D614E] text-white text-[11px] font-semibold">
+                                                                            PD selected
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                             </div>
                                                         </div>
                                                     </td>
@@ -1207,13 +1336,16 @@ const AppointmentsPage = () => {
                                                     } */}
 
                                                     <td className="px-6 py-4">
-                                                        {appointment.status === "missed" ? (
-                                                            <div className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded-full">
-                                                                {(appointment?.missed_by === "doctor" || appointment?.missed_by === "system") ? "Missed by Doctor" : "Missed by Patient"}
-                                                            </div>
-                                                        ) :
-                                                            <StatusBadge status={appointment.status} />
-                                                        }
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {appointment.status === "missed" ? (
+                                                                <div className="inline-flex items-center gap-1 px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded-full">
+                                                                    {(appointment?.missed_by === "doctor" || appointment?.missed_by === "system") ? "Missed by You" : "Missed by Patient"}
+                                                                </div>
+                                                            ) :
+                                                                <StatusBadge status={appointment.status} />
+                                                            }
+                                                            {referralRole && <ReferralRoleBadge role={referralRole} />}
+                                                        </div>
 
 
                                                         {appointment.status === "cancelled" && (
